@@ -1,4 +1,5 @@
 from .assemble_message import assemble_message
+from .find_caught_exception import find_caught_exception
 from .normalize_bool import normalize_bool
 from .normalize_exception import normalize_exception
 from .normalize_string import normalize_string
@@ -22,7 +23,8 @@ of an exception instantiation to clear input variants before storage.
 | `normalize_bool`           | Function | Normalizes truthy and falsy values into strict booleans.                                    |
 | `normalize_string`         | Function | Cleans and normalizes a single text value.                                                  |
 | `normalize_strings`        | Function | Converts collections of text values into normalized immutable tuples.                       |
-| `normalize_exception`      | Function | Normalizes or unwraps intercepted exception objects.                                        |
+| `find_caught_exception`    | Function | Returns the caught exception instance held by a normalized `exception` value, if any.       |
+| `normalize_exception`      | Function | Normalizes the `exception` parameter: class, instance or tuple, merged with the class default. |
 | `process_get_location`     | Function | Resolves stack depth values used for automatic caller detection.                            |
 | `process_skip_locations`   | Function | Merges user-defined exclusion rules with the framework's internal skip locations.           |
 """

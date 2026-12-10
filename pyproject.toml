@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "simplibs-exception"
-version = "1.1.5"
+version = "1.2.0"
 description = "A structured Python exception with diagnostic output and actionable remediation hints."
 readme = "README.md"
 license = "MIT"
@@ -15,6 +15,7 @@ keywords = [
     "debugging",
     "diagnostics",
     "simplibs",
+    "simplibs-exception",
     "developer-tools",
 ]
 classifiers = [
@@ -24,11 +25,13 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Topic :: Software Development :: Debuggers",
+    "Typing :: Typed",
 ]
 dependencies = [
-    "simplibs-sentinels>=0.1.0",
+    "simplibs-sentinels>=0.1.0",    # UNSET / UnsetType: the "no value given" marker of the exception fields
 ]
 
 [[project.authors]]
@@ -42,14 +45,37 @@ Issues = "https://github.com/simplibs/simplibs-exception/issues"
 Changelog = "https://github.com/simplibs/simplibs-exception/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
+# pytest 9+ ships the `subtests` fixture used by simplibs.exception.testing (no extra plugin needed).
+testing = [
+    "pytest>=9.0",
+]
 dev = [
-    "pytest>=7.0",
+    "pytest>=9.0",          # the `subtests` fixture is built in since pytest 9.0
+    "pytest-cov>=5.0",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "-v"
+addopts = "-v -rs"                                # -rs lists every skipped test with its reason
+norecursedirs = ["_old"]                          # a backup folder `_old` is not collected
+
+[tool.coverage.run]
+branch = true
+source = ["simplibs.exception"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+fail_under = 100        # lines and branches; a missing one is either a missing test or dead code (guide C6)
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"simplibs.exception" = ["py.typed"]               # without this section py.typed is NOT in the wheel
+
+[[tool.simplibs-guide.check.ignore]]
+path = "CHANGELOG.md"
+checks = ["placeholder-left"]
+reason = "the history quotes real code in angle brackets (`<string>`, `<frozen runpy>`, `<Type>`), not unfinished placeholders"

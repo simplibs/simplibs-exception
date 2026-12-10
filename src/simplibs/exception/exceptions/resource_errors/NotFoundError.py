@@ -8,7 +8,7 @@ class NotFoundError(ResourceError):
     Specialization of `ResourceError` for lookups that came back empty —
     as opposed to lookups that failed due to permissions (`AccessError`).
     """
-    pass
+    error_name: str = "NOT_FOUND_ERROR"
 
 
 _DESIGN_NOTES = """

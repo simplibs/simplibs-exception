@@ -93,3 +93,16 @@ def test_collection_with_one_valid_and_multiple_blank_strings_is_flattened_to_st
 
     assert result == "  surviving-line  "
     assert isinstance(result, str)
+
+
+def test_empty_string_is_passed_through_to_allow_explicit_blanking():
+    """A bare empty string is a valid str and must not trigger the class-level fallback."""
+    instance = Dummy()
+    assert normalize_strings(instance, "", "problem") == ""
+
+
+def test_collection_without_usable_items_falls_back_to_class_default():
+    """Unlike a bare string, a collection with nothing usable left falls back to the class default."""
+    instance = Dummy()
+    for empty in ([], (), [""], ["  ", ""], ("   ",)):
+        assert normalize_strings(instance, empty, "problem") == "default-problem"

@@ -26,12 +26,15 @@ def raise_location_offset(
 
                 # 2.2 Evaluate via runtime duck-typing whether the exception supports frame shifting
                 if hasattr(e, "with_location_offset"):
-                    # 2.3 Add relative offset and re-raise suppressing local execution context
-                    raise e.with_location_offset(offset) from None
+                    # 2.3 Add relative offset and re-raise suppressing the local execution context, but keep
+                    # the caught-exception link the clone carries (`from None` would silently wipe it)
+                    shifted = e.with_location_offset(offset)
+                    raise shifted from shifted.__cause__
 
-                # 2.4 Resilient fallback for native standard exceptions (e.g. ValueError).
-                # Using 'from None' isolates the original traceback graph from being overwritten.
-                raise e from None
+                # 2.4 Native standard exceptions (e.g. ValueError) pass through untouched. A bare `raise` keeps the
+                # traceback, the explicit `__cause__` and the implicit `__context__` exactly as Python reports them
+                # (`raise e from None` would wipe a `raise ... from other` made inside the decorated function).
+                raise
 
         # Return the configured wrapper
         return wrapper
@@ -53,13 +56,14 @@ When a decorated function throws an exception, the wrapper intercepts the bubbli
 exception instance exposes a `with_location_offset` method via structural duck-typing, it applies 
 the configured relative integer offset. 
 
-The subsequent execution phase utilizes explicit `raise ... from None` semantics. This strictly suppresses 
-the internal wrapper frame context allocation inside the interpreter, ensuring that terminal terminal reports 
-remain entirely clean and skip any intermediary decoration mechanics.
+The shifted clone is raised with `raise shifted from shifted.__cause__`. This hides the implicit context of the 
+original (the wrapper's own `except` block) while the clone keeps the link to a caught exception, so terminal 
+reports stay clean and skip any intermediary decoration mechanics.
 
 ## Native Exception Traceback Immunity
 If the underlying execution throws a primitive native exception (such as an internal `IndexError`), the 
-interceptor steps back into a passive passthrough state. Forcing `raise e from None` guarantees that the 
-core Python interpreter re-emits the original error structure without polluting or truncating its native 
-origin traceback graph.
+interceptor steps back into a passive passthrough state. A bare `raise` re-emits the very same exception 
+object: its traceback, its explicit `__cause__` (`raise ... from other`) and its implicit `__context__` stay 
+as the function produced them, and the wrapper appears in the traceback only once. (`raise e from None` used 
+here before wiped an explicit cause and hid the context.)
 """

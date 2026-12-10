@@ -37,6 +37,20 @@ class BrokenExceptionMock(Exception):
         return f"⚠️ {getattr(self, 'error_name', '')} | Message: {getattr(self, 'message', '')}"
 
 
+class NoErrorNameInStrMock(CompliantExceptionMock):
+    """Stores everything correctly, but its text does not mention the error name."""
+
+    def __str__(self) -> str:
+        return f"Message: {getattr(self, 'message', '')}"
+
+
+class NoMessageInStrMock(CompliantExceptionMock):
+    """Stores everything correctly, but its text does not mention the message."""
+
+    def __str__(self) -> str:
+        return f"{getattr(self, 'error_name', '')}"
+
+
 class SubtestNoOpSpy:
     """Zero-overhead dummy tracking stub satisfying subtests contract parameters."""
 
@@ -74,3 +88,16 @@ def test_constructor_propagation_fails_if_attributes_are_lost_or_mutated():
     # The audit must detect that BrokenExceptionMock modified the 'label' field
     with pytest.raises(AssertionError):
         assert_class_constructor(spy, BrokenExceptionMock, verbose=False)
+
+
+
+def test_constructor_check_fails_if_the_error_name_does_not_reach_the_text():
+    """The text of the exception must name the error: the smoke check of str() reports what is missing."""
+    with pytest.raises(AssertionError, match="propagate error_name into str"):
+        assert_class_constructor(SubtestNoOpSpy(), NoErrorNameInStrMock, verbose=False)
+
+
+def test_constructor_check_fails_if_the_message_does_not_reach_the_text():
+    """The text of the exception must contain the message, even when the error name is there."""
+    with pytest.raises(AssertionError, match="propagate message into str"):
+        assert_class_constructor(SubtestNoOpSpy(), NoMessageInStrMock, verbose=False)

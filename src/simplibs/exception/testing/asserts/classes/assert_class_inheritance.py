@@ -39,9 +39,10 @@ def assert_class_inheritance(
         name=f"{intro}{subintro}test_base_exception_inheritance",
         verbose=verbose,
     ):
-        assert isinstance(exc_class, type) and issubclass(exc_class, BaseException), (
-            f"Expected an exception class derived from BaseException, got {exc_class!r}."
-        )
+        if not (isinstance(exc_class, type) and issubclass(exc_class, BaseException)):
+            raise AssertionError(
+                f"Expected an exception class derived from BaseException, got {exc_class!r}."
+            )
 
     # 2. Verify that the target incorporates the core framework data layout layer
     with maybe_subtest(
@@ -49,9 +50,10 @@ def assert_class_inheritance(
         name=f"{intro}{subintro}test_simple_exception_data_inheritance",
         verbose=verbose,
     ):
-        assert isinstance(exc_class, type) and issubclass(exc_class, SimpleExceptionData), (
-            f"Expected {getattr(exc_class, '__name__', exc_class)!r} to derive from SimpleExceptionData."
-        )
+        if not (isinstance(exc_class, type) and issubclass(exc_class, SimpleExceptionData)):
+            raise AssertionError(
+                f"Expected {getattr(exc_class, '__name__', exc_class)!r} to derive from SimpleExceptionData."
+            )
 
     # 3. Verify customized polymorphic architectural constraints if provided
     if expected_parents is not UNSET:
@@ -61,9 +63,10 @@ def assert_class_inheritance(
             verbose=verbose,
         ):
             # noinspection PyTypeChecker
-            assert isinstance(exc_class, type) and issubclass(exc_class, expected_parents), (
-                f"Expected {getattr(exc_class, '__name__', exc_class)!r} to derive from {expected_parents!r}."
-            )
+            if not (isinstance(exc_class, type) and issubclass(exc_class, expected_parents)):
+                raise AssertionError(
+                    f"Expected {getattr(exc_class, '__name__', exc_class)!r} to derive from {expected_parents!r}."
+                )
 
     return exc_class
 

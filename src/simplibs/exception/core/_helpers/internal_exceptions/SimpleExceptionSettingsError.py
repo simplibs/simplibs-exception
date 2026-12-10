@@ -2,10 +2,10 @@ from dataclasses import dataclass
 # Inners
 from .SimpleExceptionInternalError import SimpleExceptionInternalError
 
-@dataclass
+@dataclass(eq=False)
 class SimpleExceptionSettingsError(SimpleExceptionInternalError):
     """Raised when the global settings configuration encounters invalid options or invalid types."""
-    error_name: str = "SETTINGS ERROR"
+    error_name: str = "SETTINGS_ERROR"
 
 
 _DESIGN_NOTES = """

@@ -80,8 +80,8 @@ def test_strict_sequential_compilation_ordering():
     # 1. Setup isolated mock values only for the mutable user blacklist
     SimpleExceptionSettings.LOCATION_BLACKLIST = ("user_global.py",)
 
-    # 2. Extract the actual read-only system blacklist dynamically
-    actual_system_core = SimpleExceptionSettings._SYSTEM_BLACKLIST
+    # 2. Extract the actual read-only system blacklists dynamically (machinery always, ecosystem by default)
+    actual_system_core = SimpleExceptionSettings._SYSTEM_BLACKLIST + SimpleExceptionSettings._ECOSYSTEM_BLACKLIST
 
     instance = Dummy()
     local_input = ("local_override.py",)
@@ -92,3 +92,40 @@ def test_strict_sequential_compilation_ordering():
     # 4. Assert precise sequential compilation order using the immutable system tuple
     expected_layout = ("local_override.py", "user_global.py") + actual_system_core
     assert result == expected_layout
+
+
+def test_merge_is_idempotent_so_clones_do_not_accumulate_entries():
+    """Feeding an already merged tuple back in (what with_location_offset does) must change nothing."""
+    instance = Dummy()
+    first = process_skip_locations(instance, ("local.py",))
+    second = process_skip_locations(instance, first)
+    third = process_skip_locations(instance, second)
+
+    assert first == second == third
+    assert len(first) == len(set(first))
+
+
+def test_duplicates_between_local_and_global_entries_are_removed_keeping_order():
+    """Local entries come first; a repeated entry appears once, at its first position."""
+    SimpleExceptionSettings.LOCATION_BLACKLIST = ("shared.py", "global_only.py")
+    result = process_skip_locations(Dummy(), ("local.py", "shared.py"))
+
+    assert result[:3] == ("local.py", "shared.py", "global_only.py")
+    assert result.count("shared.py") == 1
+
+
+def test_ecosystem_modules_are_hidden_by_default():
+    """By default the whole simplibs ecosystem is hidden so the location points to the end user's code."""
+    result = process_skip_locations(Dummy(), None)
+
+    assert "module:simplibs" in result
+    assert "module:simplibs.exception" in result
+
+
+def test_show_internal_frames_reveals_the_ecosystem_but_never_the_exception_machinery():
+    """Developers of other simplibs libraries can see their own frames; the exception machinery stays hidden."""
+    SimpleExceptionSettings.SHOW_INTERNAL_FRAMES = True
+    result = process_skip_locations(Dummy(), None)
+
+    assert "module:simplibs" not in result
+    assert "module:simplibs.exception" in result

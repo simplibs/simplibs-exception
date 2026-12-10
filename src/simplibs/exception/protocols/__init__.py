@@ -1,7 +1,6 @@
 from .ModeBaseProtocol import ModeBaseProtocol
 from .SimpleExceptionProtocol import SimpleExceptionProtocol
 from .SimpleExceptionDataProtocol import SimpleExceptionDataProtocol
-from .SimpleExceptionSettingsProtocol import SimpleExceptionSettingsProtocol
 
 __all__ = [
     "ModeBaseProtocol",
@@ -25,7 +24,6 @@ enabling strict static analysis, compile-time verification, and safe cross-modul
 | `SimpleExceptionProtocol`         |   ✅   | Defines the complete public signature blueprint of the main exception class.                  |
 | `SimpleExceptionDataProtocol`     |   ✅   | Models the read-only state container carrying the captured failure metadata context.          |
 | `ModeBaseProtocol`                |   ✅   | Enforces the compliance matrix required for implementing custom layout rendering engines.     |
-| `SimpleExceptionSettingsProtocol` |   ❌   | Internally maps the validation layout and core schemas guarding the global settings namespace. |
 
 ## Architectural Value & Decoupling
 By relying on structural duck-typing via protocols rather than concrete class inheritance, the framework 

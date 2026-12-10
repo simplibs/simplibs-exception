@@ -34,7 +34,7 @@ class Kwargs(Mapping[str, Any]):
             **kwargs: Dynamic inline keyword parameters.
 
         Raises:
-            SimpleExceptionSettingsError: If multiple positional arguments are passed,
+            ParamError: If multiple positional arguments are passed,
                 or if the single positional argument is not a subclass of Mapping.
         """
         if args and (len(args) > 1 or not isinstance(args[0], Mapping)):

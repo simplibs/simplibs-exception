@@ -9,7 +9,7 @@ class AlreadyExistsError(ResourceError):
     `NotFoundError` — raised on creation/insertion conflicts rather than
     on lookups.
     """
-    pass
+    error_name: str = "ALREADY_EXISTS_ERROR"
 
 
 _DESIGN_NOTES = """

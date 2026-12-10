@@ -18,7 +18,6 @@ class ModeBase(ABC):
         Internal abstract method. Must be implemented by concrete subclasses
         (e.g., PrettyMode, OnelineMode) to define their unique layout.
         """
-        pass
 
     def render(
         self,

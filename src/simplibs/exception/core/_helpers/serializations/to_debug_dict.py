@@ -21,9 +21,14 @@ def to_debug_dict(
     if self.caller_info:
         result["caller_info"] = self.caller_info
 
-    # 3. Inject underlying intercepted trace summaries if active
-    if self.intercepted_exception:
-        result["intercepted_exception"] = self.intercepted_exception
+    # 3. Summarize the intercepted exception, but only when a caught instance was passed in
+    # (a bare exception class carries no message and is not an "intercepted" failure)
+    # Imported at call time: a top-level import would close an import cycle (Data -> serializations -> lifecycle -> Data)
+    from ..lifecycle.init_utils.find_caught_exception import find_caught_exception
+
+    intercepted = find_caught_exception(getattr(self, "exception", None))
+    if intercepted is not None:
+        result["intercepted_exception"] = f"{type(intercepted).__name__}: {intercepted}"
 
     # 4. Inject the absolute compiled console layout output representation string
     # (Safe-guarding via getattr in case serialization executes pre-initialization)
@@ -47,7 +52,7 @@ To maintain architectural symmetry and zero data duplication, `to_debug_dict`
 directly invokes `to_dict(self)` as its foundation layout block. It then wraps 
 and injects complex internal runtime calculations:
 - **caller_info**: Flattens the dynamically resolved filesystem trace dictionary.
-- **intercepted_exception**: Identifies the caught class type name that initialized the failure chain.
+- **intercepted_exception**: Computed from `exception` when it holds a caught exception instance, formatted as `ClassName: message`.
 - **rendered_message**: Stores the exact visual terminal text copy block seen by the operator.
 
 ## Defensive Attribute Fetching

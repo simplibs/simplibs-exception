@@ -1,27 +1,40 @@
-# 🎯`simplibs-exception`
+# 🎯 `simplibs-exception`
 
-[![PyPI](https://img.shields.io/pypi/v/simplibs-exception)](https://pypi.org/project/simplibs-exception/) 
-[![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/downloads/) 
+[![PyPI](https://img.shields.io/pypi/v/simplibs-exception)](https://pypi.org/project/simplibs-exception/)
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/downloads/)
 [![Licence](https://img.shields.io/badge/licence-MIT-green)](https://github.com/simplibs/simplibs-exception/blob/main/LICENSE)
+[![tests](https://github.com/simplibs/simplibs-exception/actions/workflows/tests.yml/badge.svg)](https://github.com/simplibs/simplibs-exception/actions)
 
 **An exception that tries to be a friend.**
 
-A structured Python exception framework that doesn't just crash—it explains what went wrong, 
-why it happened, and how to fix it. Beautiful terminal layouts, programmatic analytics exporters, zero filler.
+`simplibs-exception` is a Python exception that answers the three questions every error report has to
+answer: what went wrong, what it got, and how to fix it. Every field is optional and the report shows only
+the fields that were given: as a framed card, a plain list, a single line, or logfmt for log aggregators.
+It points at the line that *called* your code and not at a line inside a helper, and it can be raised as
+any standard exception, so your existing `except ValueError` keeps working. The same report is available as
+data with `to_dict()` and `to_json()`.
+
+```python
+from simplibs.exception import ParamError
+
+def set_age(age):
+    raise ParamError(label="age", expected="a positive integer", value=age,
+                     how_to_fix="Pass a number greater than 0.")
+
+set_age(-5)    # -> raises ParamError, the report below
+```
 
 ```text
 ═════════════════════════════════════════════════════════════════
-⚠️ VALIDATION ERROR: parameter age
+⚠️ PARAM_ERROR: age
 ═════════════════════════════════════════════════════════════════
 Expected:  a positive integer
 Got:       -5 (int)
-Problem:   value is negative
-File info: File: main.py | Line: 42 | Function: validate
-File path: /path/to/project/main.py
+File info: main.py | line: 4 | function: set_age
+File path: main.py
 ─────────────────────────────────────────────────────────────────
 🔧 How to fix:
-     • Provide a value greater than 0.
-     • Use the int type.
+     • Pass a number greater than 0.
 ═════════════════════════════════════════════════════════════════
 ```
 
@@ -29,14 +42,35 @@ File path: /path/to/project/main.py
 
 ## 🧭 The Core Philosophy
 
-Standard Python exceptions tell you *where* code broke, but they leave you guessing 
-about *what* was inside your variables or *how* to recover. You end up stuffing 
-complex debugging telemetry into ad-hoc f-strings.
+A plain Python exception tells you *that* something failed and leaves the rest to you. `ValueError("invalid
+input")` does not say which input, what was expected, what arrived or what to do about it, and the traceback
+usually ends on a line inside a helper that you never wrote. So every project invents its own message
+formats, its own error classes and its own `print` statements, and every library does it differently.
+`simplibs-exception` takes those traps seriously:
 
-`simplibs-exception` changes the paradigm. Instead of chaotic crashes, 
-you get **diagnostic reports**: highly structured, easily readable context 
-containing your expected vs. obtained values, specific problem statements, 
-and actionable remediation steps.
+* **Say what, why and how to fix it.** Besides the message, an error carries `label`, `expected`, `value`
+  (shown with its type), `problem`, `context` and `how_to_fix`, and the report shows the ones that were given.
+* **All parameters are optional.** `raise SimpleException()` is valid; add detail as you learn it.
+* **The location is the caller's, not the library's.** Frames inside the simplibs ecosystem are skipped, and
+  `raise_location_offset` moves the report to the line that called a helper.
+* **Your standard exceptions keep working.** `exception=ValueError`, a caught `e` or `(MyLibraryError, e)`
+  makes the error an instance of those types too, so `except ValueError` still catches it, and a caught
+  error becomes the `__cause__`.
+* **One look, four modes.** `PRETTY`, `SIMPLE`, `ONELINE` and `LOG` are switched with one setting, and your
+  own mode inherits `ModeBase`.
+* **Fail loudly at definition time.** A subclass with a misspelled or mistyped attribute is rejected when the
+  class is created, and a bad setting is rejected when it is assigned.
+* **Never crash the crash report.** A failing location lookup or a broken skip rule gives a shorter report
+  instead of hiding the error you were trying to report.
+* **Testable from the start.** `simplibs.exception.testing` audits your own exception classes and functions
+  in a few lines (pytest 9+).
+
+```python
+from simplibs.exception import SimpleException
+
+class AppError(SimpleException):
+    erorr_name = "APP_ERROR"    # -> raises SimpleExceptionInternalError: class contains unknown attributes
+```
 
 ---
 
@@ -45,249 +79,358 @@ and actionable remediation steps.
 ```bash
 pip install simplibs-exception
 ```
-> ⚠️ **Migration Note (v0.2.x → v1.0.0+):**  
-> Please note that version `1.0.0` and above introduces a breaking change and is not backward compatible with previous releases. The parameter `value_label` in `SimpleExceptionData` (and `SimpleException`) has been renamed to `label` for greater semantic precision and broader context applicability. If you are upgrading from an older version, please update your codebase accordingly.
 
+Requires Python 3.11+. Runtime dependency (installed automatically):
+[`simplibs-sentinels`](https://pypi.org/project/simplibs-sentinels/) (`UNSET`, the marker for "no value
+given"). The testing toolkit also needs **pytest 9+**, an optional extra:
+
+```bash
+pip install "simplibs-exception[testing]"
+```
+
+> ⚠️ **Migration note (v1.1.x → v1.2.0):** every change is a fix of earlier behaviour (the full list is in
+> the [CHANGELOG](https://github.com/simplibs/simplibs-exception/blob/main/CHANGELOG.md)), but a few are
+> visible. The shared exceptions print their own error names (`VALIDATION_ERROR` instead of `ERROR`) and the
+> internal ones use underscores (`SETTINGS_ERROR`). `LOG` is valid logfmt (double-quoted values), `ONELINE` and
+> `LOG` now show a caught `exception=e`, and `ONELINE` labels are single-spaced. Exceptions are compared by
+> identity and are hashable. `exception=` is merged with the class default instead of replacing it.
+
+> ⚠️ **Migration note (v0.2.x → v1.0.0):** the parameter `value_label` of `SimpleException` and
+> `SimpleExceptionData` was renamed to `label`. Update your code when you upgrade from an older version.
 
 ---
 
 ## 🚀 Quick Start in 60 Seconds
 
-You can initialize `SimpleException` as an empty marker and enrich it incrementally. 
-**All parameters are optional.**
+### Level 1: A bare marker
 
-### Level 1: The Marker
-
-Just mark a failure point—the framework automatically captures file, line, and function context.
+Everything is optional. Even an empty `SimpleException()` tells you where it was raised.
 
 ```python
 from simplibs.exception import SimpleException
 
-raise SimpleException()
-# ⚠️ ERROR: File: main.py | Line: 12 | Function: process
+def process():
+    raise SimpleException()
+
+try:
+    process()
+except SimpleException as error:
+    print(error)
 ```
 
-### Level 2: Custom Text Message
-
-Use it like a traditional exception but wrapped in cleaner console formatting.
-
-```python
-raise SimpleException("Database connection timed out after 30s")
+```text
+═════════════════════════════════════════════════════════════════
+⚠️ ERROR
+File info: main.py | line: 4 | function: process
+File path: main.py
+═════════════════════════════════════════════════════════════════
 ```
 
-### Level 3: The Full Diagnostic
-
-Provide full structured data to turn a simple crash into an elite debugging card.
+### Level 2: A message
 
 ```python
-raise SimpleException(
-    label      = "parameter age",
-    expected   = "a positive integer",
-    value      = age,
-    problem    = "value is negative",
-    how_to_fix = "Provide a value greater than 0."
-)
+from simplibs.exception import SimpleException
+
+def connect():
+    raise SimpleException("Database connection timed out after 30s")
+
+try:
+    connect()
+except SimpleException as error:
+    print(error)
+```
+
+```text
+═════════════════════════════════════════════════════════════════
+⚠️ ERROR
+Message:   Database connection timed out after 30s
+File info: main.py | line: 4 | function: connect
+File path: main.py
+═════════════════════════════════════════════════════════════════
+```
+
+### Level 3: The full report
+
+A category class such as `ValidationError` brings its own error name, and every field you add gets a line.
+
+```python
+from simplibs.exception import ValidationError
+
+def check_age(age):
+    raise ValidationError(
+        label="parameter age",
+        expected="a positive integer",
+        value=age,
+        problem="value is negative",
+        how_to_fix="Provide a value greater than 0.",
+    )
+
+try:
+    check_age(-5)
+except ValidationError as error:
+    print(error)
+```
+
+```text
+═════════════════════════════════════════════════════════════════
+⚠️ VALIDATION_ERROR: parameter age
+═════════════════════════════════════════════════════════════════
+Expected:  a positive integer
+Got:       -5 (int)
+Problem:   value is negative
+File info: main.py | line: 4 | function: check_age
+File path: main.py
+─────────────────────────────────────────────────────────────────
+🔧 How to fix:
+     • Provide a value greater than 0.
+═════════════════════════════════════════════════════════════════
+```
+
+### Level 4: Be a `ValueError` too
+
+`exception=` takes a class, a caught instance, or a tuple of them. The error becomes an instance of all of
+them, so the `except` clauses that already exist keep working.
+
+```python
+from simplibs.exception import ParamError
+
+class LibraryError(Exception): ...    # the marker class of your own library
+
+try:
+    int("abc")
+except ValueError as caught:
+    by_class = ParamError("not a number", exception=ValueError)
+    by_instance = ParamError("not a number", exception=caught)
+    by_both = ParamError("not a number", exception=(LibraryError, caught))
+    original = caught
+
+isinstance(by_class, ValueError)       # -> True
+by_instance.__cause__ is original      # -> True
+isinstance(by_both, LibraryError)      # -> True
 ```
 
 ---
 
-## 🛠️ The Architecture: 3 Pillars
-
-To keep the library clean and highly optimized, the logic is separated into three decoupled components:
+## 🛠️ Architecture & Package Structure
 
 ```
-┌────────────────────────────────┐
-│   SimpleExceptionSettings      │ ◄── Global configuration, overrides, and safety locks
-└──────────────┬─────────────────┘
-               │
-               ▼
-┌────────────────────────────────┐
-│      SimpleExceptionData       │ ◄── Immutable data storage, serializers (.to_dict())
-└──────────────┬─────────────────┘
-               │
-               ▼
-┌────────────────────────────────┐
-│        SimpleException         │ ◄── Active runtime manager, dynamic MRO, and execution
-└────────────────────────────────┘
+src/simplibs/exception/
+├── core/          ◄── SimpleException, its data and its settings
+├── exceptions/    ◄── the shared tree of categorized errors
+├── modes/         ◄── the four output modes and their base class
+├── protocols/     ◄── the type contracts of the classes
+├── testing/       ◄── the toolkit that audits your own exceptions (pytest 9+)
+└── tools/         ◄── helpers that move the reported location
 ```
 
-### 1. `SimpleExceptionData` (The Model)
+The root of the package exports everything you need to raise and configure errors: the classes, the four
+modes, the protocols, the tools and `build_validation_error`. Only the testing toolkit is imported from its
+folder, because it needs pytest and is not loaded unless you ask for it.
 
-Acts as the passive data schema. It owns the raw parameters, lazy caching properties, 
-and public analytics state exporters (`to_dict()`, `to_json()`).
-
-➡️ [README_DATA.md](https://github.com/simplibs/simplibs-exception/blob/main/docs/README_DATA.md)
-
-### 2. `SimpleException` (The Runtime Engine)
-
-The active execution manager. It overrides dataclass-level `__init__` routines, 
-manages dynamic Method Resolution Order (MRO) injection, triggers subclass compile-time audits, 
-and orchestrates terminal rendering.
-
-➡️ [README_EXCEPTION.md](https://github.com/simplibs/simplibs-exception/blob/main/docs/README_EXCEPTION.md)
-
-### 3. `SimpleExceptionSettings` (The Control Center)
-
-A validated global configuration interface governed by a strict metaclass. 
-It lets you customize default behaviors, set value truncation boundaries, 
-and control stack trace filtering securely.
-
-➡️ [README_SETTINGS.md](https://github.com/simplibs/simplibs-exception/blob/main/docs/README_SETTINGS.md)
+```python
+from simplibs.exception import SimpleException, ParamError, PRETTY       # classes and modes
+from simplibs.exception import bool_or_exception, raise_location_offset  # tools
+from simplibs.exception.testing import assert_exception_class            # the toolkit (pytest 9+)
+```
 
 ---
 
-## 🎨 Output Modes
+## 🏛️ `core/` — The exception, its data and its settings
 
-Your exception can speak different visual formats depending on your deployment environment:
+Three classes carry everything; the rest of the package builds the report from them.
 
-* **`PRETTY` (Default):** 
-Beautifully framed visual card layout optimized for console output during development.
-* **`SIMPLE`:** 
-Plain-text structured layout without Unicode borders. Perfect for standard files and log processors.
-* **`ONELINE`:** 
-Everything compressed into a single line. Perfect for standard application log streaming.
-* **`LOG`:** 
-Highly optimized, machine-readable `key=value` format designed for log forwarders (Datadog, Splunk, ELK).
+| Class | Description / Parameters |
+|-------|--------------------------|
+| `SimpleException` | The exception: builds the report from the fields it was given and can also be a `ValueError`, a caught error or your own type. (`message`; keyword-only: `value`, `label`, `expected`, `problem`, `context`, `how_to_fix`, `error_name`, `exception`, `get_location`, `skip_locations`, `oneline`) |
+| `SimpleExceptionData` | The state of an exception as a dataclass: the fields, the location lookup `caller_info` and the serializers `to_dict()`, `to_debug_dict()` and `to_json()`. |
+| `SimpleExceptionSettings` | The global defaults, validated when assigned. (`MESSAGE_MODE`, `GET_LOCATION`, `LOCATION_BLACKLIST`, `VALUE_TRUNCATION_LENGTH`, `SHOW_INTERNAL_FRAMES`, `reset()`) |
 
-➡️ [README_MODES.md](https://github.com/simplibs/simplibs-exception/blob/main/docs/modes/README_MODES.md)
+➡️ [README_EXCEPTION](https://github.com/simplibs/simplibs-exception/blob/main/docs/README_EXCEPTION.md)
 
-You can easily build your own layout formats (e.g., HTML, Slack message blocks) by subclassing the base template manager `ModeBase`.
+➡️ [README_DATA](https://github.com/simplibs/simplibs-exception/blob/main/docs/README_DATA.md)
 
-➡️ [README_CUSTOM_MODES.md](https://github.com/simplibs/simplibs-exception/blob/main/docs/modes/README_CUSTOM_MODES.md)
+➡️ [README_SETTINGS](https://github.com/simplibs/simplibs-exception/blob/main/docs/README_SETTINGS.md)
 
 ---
 
-## 📚 Shared Exception Library
+## 📚 `exceptions/` — A shared tree of errors
 
-Beyond the base `SimpleException`, the framework ships a categorized tree of ready-to-use, general-purpose
-exceptions — `SimpleError` as the common root, plus families like `ValidationError`/`ParamError`,
-`StateError`/`InitializationError`/`ConfigurationError`, `ResourceError`/`NotFoundError`/`AlreadyExistsError`/`AccessError`,
-`OperationError`, `ConversionError`, and `DependencyError`. Every `simplibs` library imports what it needs
-from here instead of redefining an equivalent exception locally.
+Every simplibs library raises these, grouped by what failed. Raise the root of a category only when no
+specialization fits.
 
-```python
-from simplibs.exception.exceptions import ParamError
+| Class | Description |
+|-------|-------------|
+| `SimpleError` | Root of all named, categorized exceptions. Never raised directly. (parent: `SimpleException`) |
+| `ValidationError` | A value or input failed to satisfy a required condition. (parent: `SimpleError`) |
+| `ParamError` | A function or constructor parameter failed validation. (parent: `ValidationError`) |
+| `StateError` | An object or system is not in the state a given operation requires. (parent: `SimpleError`) |
+| `InitializationError` | An object or system was used before it was properly initialized. (parent: `StateError`) |
+| `ConfigurationError` | Required configuration is missing or invalid. (parent: `StateError`) |
+| `ResourceError` | A problem occurred while working with an identifiable resource. (parent: `SimpleError`) |
+| `NotFoundError` | A requested resource does not exist. (parent: `ResourceError`) |
+| `AlreadyExistsError` | A resource could not be created because it already exists. (parent: `ResourceError`) |
+| `AccessError` | A resource exists but cannot be accessed due to missing permissions or a lock. (parent: `ResourceError`) |
+| `OperationError` | A runtime operation or process failed while executing. (parent: `SimpleError`) |
+| `ConversionError` | A value could not be converted from one type or format to another. (parent: `SimpleError`) |
+| `DependencyError` | A required dependency is missing, incompatible, or failed to load. (parent: `SimpleError`) |
+| `build_validation_error` | A function that builds a `ValidationError` naming the rule a value broke. (`rule`, `value`, `value_name=None`, `context=None`) |
 
-raise ParamError(label="age", expected="a non-negative integer", value=-5)
-```
+➡️ [README_EXCEPTIONS](https://github.com/simplibs/simplibs-exception/blob/main/docs/exceptions/README_EXCEPTIONS.md)
 
-➡️ [README_EXCEPTIONS.md](https://github.com/simplibs/simplibs-exception/blob/main/docs/exceptions/README_EXCEPTIONS.md)
-
----
-
-## 🧰 Built-in Developer Tools
-
-The framework provides helper functions to minimize repetitive error-handling boilerplate:
-
-### `bool_or_exception`
-
-A bi-modal validation shortcut. It either gracefully returns `False` 
-or raises a fully-structured exception based on a flag, eliminating verbose conditional block code.
-
-```python
-from simplibs.exception.tools import bool_or_exception
-
-def validate_age(age: int, return_bool: bool = False) -> bool:
-    if age < 0:
-        return bool_or_exception(return_bool, value=age, label="age", expected="positive integer")
-    return True
-```
-
-➡️ [README_BOOL_OR_EXCEPTION.md](https://github.com/simplibs/simplibs-exception/blob/main/docs/tools/README_BOOL_OR_EXCEPTION.md)
-
-### `build_validation_error`
-
-A factory that builds a fully structured `ValidationError` for a failed user-supplied callable rule
-(a `lambda` or plain function), automatically extracting the callable's name into the diagnostic message.
-
-```python
-from simplibs.exception.exceptions.validations_errors.builders import build_validation_error
-
-if not rule(value):
-    raise build_validation_error(rule, value, value_name="age")
-```
-
-➡️ [README_BUILD_VALIDATION_ERROR.md](https://github.com/simplibs/simplibs-exception/blob/main/docs/exceptions/README_BUILD_VALIDATION_ERROR.md)
-
-### `raise_with_location_offset`
-
-A single-line utility that takes any exception, dynamically shifts its stack trace 
-tracking depth backwards, and raises it.
-
-```python
-raise_with_location_offset(SimpleException("Failed"), offset=1)
-```
-
-➡️ [README_RAISE_WITH_LOCATION_OFFSET.md](https://github.com/simplibs/simplibs-exception/blob/main/docs/tools/README_RAISE_WITH_LOCATION_OFFSET.md)
-
-### `@raise_location_offset` (Decorator)
-
-An Aspect-Oriented decorator that intercepts bubbling exceptions and re-targets 
-their trace location to the caller's call-site. Excellent for writing transparent 
-gatekeeper and validator helpers.
-
-```python
-@raise_location_offset(offset=1)
-def assert_positive(n: int):
-    if n <= 0:
-        raise SimpleException(value=n, expected="strictly positive")
-```
-
-➡️ [README_RAISE_LOCATION_OFFSET.md](https://github.com/simplibs/simplibs-exception/blob/main/docs/tools/README_RAISE_LOCATION_OFFSET.md)
+➡️ [README_BUILD_VALIDATION_ERROR](https://github.com/simplibs/simplibs-exception/blob/main/docs/exceptions/README_BUILD_VALIDATION_ERROR.md)
 
 ---
 
-## 🧪 Advanced Testing Ecosystem
+## 🎨 `modes/` — How an error looks
 
-Writing unit tests for custom exceptions, validation functions, and error parameters 
-often leads to repetitive boilerplate. To solve this, `simplibs-exception` includes 
-a **complete, self-contained testing framework** under its `testing` namespace.
+One setting, `SimpleExceptionSettings.MESSAGE_MODE`, decides how every error in the process is shown.
 
-With our testing tools, you can run bulk matrix-driven evaluations, validate class MRO integrity, 
-and audit error payloads with minimal code:
+| Mode | Description |
+|------|-------------|
+| `PRETTY` | The framed card with each given field on its own line (the default). |
+| `SIMPLE` | The same content without the frame lines. |
+| `ONELINE` | Everything on one line, separated by `|`. |
+| `LOG` | `key="value"` pairs in valid logfmt, for log aggregators. |
+| `ModeBase` | The base class of your own mode; `_render(data)` is the one method to write. |
 
-```python
-from simplibs.exception.testing import assert_exception_class
+➡️ [README_MODES](https://github.com/simplibs/simplibs-exception/blob/main/docs/modes/README_MODES.md)
 
-# Automatically audits inheritance, defaults, constructors, and serialization protocols
-assert_exception_class(MyCustomError)
-```
+➡️ [README_CUSTOM_MODES](https://github.com/simplibs/simplibs-exception/blob/main/docs/modes/README_CUSTOM_MODES.md)
 
-➡️ [README_TESTING.md](https://github.com/simplibs/simplibs-exception/blob/main/docs/testing/README_TESTING.md)
+---
+
+## 📜 `protocols/` — The shape of the classes
+
+Type contracts for your annotations. The settings still accept only modes that inherit `ModeBase`.
+
+| Protocol | Description |
+|----------|-------------|
+| `SimpleExceptionDataProtocol` | The shape of the state: every field, `caller_info` and the serializers. |
+| `SimpleExceptionProtocol` | The shape of a whole exception: the data protocol plus `rendered_message` and `with_location_offset`. |
+| `ModeBaseProtocol` | The shape of an output mode: `render`, `_render` and `__repr__`. |
+
+➡️ [README_PROTOCOLS](https://github.com/simplibs/simplibs-exception/blob/main/docs/protocols/README_PROTOCOLS.md)
+
+---
+
+## 🧰 `tools/` — Small helpers for errors
+
+Helpers that decide *where* an error is reported from, or whether a check answers or fails.
+
+| Function | Description / Parameters |
+|----------|--------------------------|
+| `raise_location_offset` | A decorator that makes an error point at the caller of a helper and not at the helper. (`offset=1`) |
+| `raise_with_location_offset` | Raises an exception with its reported location moved. (`exc`, `offset=1`) |
+| `bool_or_exception` | Returns `False` when `return_bool` is true and raises the configured exception otherwise. (`return_bool`; keyword-only: the fields of `SimpleException`) |
+
+➡️ [README_BOOL_OR_EXCEPTION](https://github.com/simplibs/simplibs-exception/blob/main/docs/tools/README_BOOL_OR_EXCEPTION.md)
+
+➡️ [README_RAISE_LOCATION_OFFSET](https://github.com/simplibs/simplibs-exception/blob/main/docs/tools/README_RAISE_LOCATION_OFFSET.md)
+
+➡️ [README_RAISE_WITH_LOCATION_OFFSET](https://github.com/simplibs/simplibs-exception/blob/main/docs/tools/README_RAISE_WITH_LOCATION_OFFSET.md)
+
+---
+
+## 🧪 `testing/` — Test your own errors
+
+Needs pytest 9+. Every helper takes the `subtests` fixture first, and the class and function checks run all
+their steps and report each failing one.
+
+| Function / Class | Description |
+|------------------|-------------|
+| `assert_exception_class` | Audits an exception class: inheritance, defaults, constructor and interface in one call. |
+| `assert_exception_function` | Runs a function through its checks: callable, valid input, raises, fields. |
+| `exceptions_bulk_test` | Runs a whole list of class and function cases as one matrix. |
+| `FuncCase` | Describes one function case for the bulk test. |
+| `Kwargs` | Marks a dictionary as keyword arguments, not as a single value. |
+| `maybe_subtest` | Runs a block as a pytest subtest or plainly, by one flag. |
+| `assert_class_inheritance` | Verifies the inheritance of a class. |
+| `assert_class_defaults` | Validates the class-level defaults. |
+| `assert_class_constructor` | Audits instantiation, keyword propagation and fallbacks. |
+| `assert_class_interface` | Checks the public interface, the serializers and `str`/`repr`. |
+| `assert_exception_fields` | Compares the fields of an exception with the expected values. |
+| `assert_function_callable` | Checks that the target is callable. |
+| `assert_function_valid_input` | Runs a happy path that must not raise. |
+| `assert_function_raises` | Checks that a call raises the expected exception class. |
+
+➡️ [README_TESTING](https://github.com/simplibs/simplibs-exception/blob/main/docs/testing/README_TESTING.md)
+
+---
+
+## ⚠️ Exceptions
+
+The library defines a shared tree of 13 categorized errors, used by every simplibs library, and three internal
+ones for its own misuse. Every error is a card of this library; the names are `UPPER_SNAKE_CASE`.
+
+| Error name | Class | Raised when |
+|------------|-------|-------------|
+| `ERROR` | `SimpleError` | Root of all named, categorized exceptions. Never raised directly. |
+| `VALIDATION_ERROR` | `ValidationError` | A value or input failed to satisfy a required condition. |
+| `PARAM_ERROR` | `ParamError` | A function or constructor parameter failed validation. Also raised by the testing toolkit for a malformed `Kwargs(...)`. |
+| `STATE_ERROR` | `StateError` | An object or system is not in the state a given operation requires. |
+| `INITIALIZATION_ERROR` | `InitializationError` | An object or system was used before it was properly initialized. |
+| `CONFIGURATION_ERROR` | `ConfigurationError` | Required configuration is missing or invalid. |
+| `RESOURCE_ERROR` | `ResourceError` | A problem occurred while working with an identifiable resource. |
+| `NOT_FOUND_ERROR` | `NotFoundError` | A requested resource does not exist. |
+| `ALREADY_EXISTS_ERROR` | `AlreadyExistsError` | A resource could not be created because it already exists. |
+| `ACCESS_ERROR` | `AccessError` | A resource exists but cannot be accessed due to missing permissions or a lock. |
+| `OPERATION_ERROR` | `OperationError` | A runtime operation or process failed while executing. |
+| `CONVERSION_ERROR` | `ConversionError` | A value could not be converted from one type or format to another. |
+| `DEPENDENCY_ERROR` | `DependencyError` | A required dependency is missing, incompatible, or failed to load. Also raised when `simplibs.exception.testing` is imported without pytest 9+. |
+| `INTERNAL_ERROR` | `SimpleExceptionInternalError` | A subclass of `SimpleException` declares an unknown attribute or one of the wrong type, or an `exception=` value cannot be combined (for example two built-in types with different layouts). |
+| `SETTINGS_ERROR` | `SimpleExceptionSettingsError` | A setting gets an invalid value or an unknown name, a protected blacklist is changed, or `SimpleExceptionSettings` is instantiated. |
+| `MODE_ERROR` | `SimpleExceptionModeError` | A mode is asked to render an object that is not exception data. |
+
+Failures that are not cards:
+
+| Situation | Reported as |
+|-----------|-------------|
+| A check of the testing toolkit fails | `AssertionError` with a message naming the field or step |
+| `assert_function_raises` gets another exception type than expected | pytest's `Failed`, raised by `pytest.fail` |
+
+Each helper README ends with the errors of its own package.
+
+---
+
+## 🔗 Related libraries
+
+* **[`simplibs-sentinels`](https://pypi.org/project/simplibs-sentinels/)** — provides `UNSET`, the marker for
+  "no value given", so that `None` stays a valid `value`.
 
 ---
 
 ## ☯️ About simplibs
 
-All libraries in the **simplibs** (Simple Libraries) ecosystem share a common engineering philosophy:
+All libraries in the **simplibs** (Simple Libraries) ecosystem share a common
+engineering philosophy:
 
-* **Dyslexia-friendly:** 
-We actively minimize cognitive load. Code is atomized into small, self-contained units, 
-files are named directly after the logical task they perform, 
-and explanations describe *why* something is designed, not just *what* it is.
-* **Programmer's Zen:** 
-Nothing should be missing, and nothing should be superfluous. 
-We value clean execution paths and robust, understandable code architectures over rushed, messy feature sets.
-* **Defensive Style:** 
-We actively anticipate edge cases and failure modes so that only safe operational paths remain. 
-Our code is built to degrade gracefully rather than crash unexpectedly.
-* **Minimalism:** 
-Find the most direct path to the goal in as few operational steps as possible 
-without taking shortcuts on safety, readability, or completeness.
-* **Code as Craft:** 
-Code should be pleasant to look at, readable at a glance, and evoke structural harmony. 
+* **Dyslexia-friendly:**
+We actively minimize cognitive load. Code is atomized into small, self-contained units,
+files are named directly after the logical task they perform, and explanations describe
+*why* something is designed, not just *what* it is.
+* **Programmer's Zen:**
+Nothing should be missing, and nothing should be superfluous. We value clean execution
+paths and robust, understandable code architectures over rushed, messy feature sets.
+* **Defensive Style:**
+We actively anticipate edge cases and failure modes so that only safe operational paths
+remain. Our code is built to degrade gracefully rather than crash unexpectedly.
+* **Minimalism:**
+Find the most direct path to the goal in as few operational steps as possible without
+taking shortcuts on safety, readability, or completeness.
+* **Code as Craft:**
+Code should be pleasant to look at, readable at a glance, and evoke structural harmony.
 We treat software engineering as a precision trade.
 
 ---
 
 ### 🤝 Contributing & Community
 
-This is an **open-source project** built with love and care. 
-We strongly believe in community collaboration and welcome any feedback, bug reports, or feature ideas!
+This is an **open-source project** built with love and care. We strongly believe in
+community collaboration and welcome any feedback, bug reports, or feature ideas!
 
 * **Want to contribute?** Feel free to open an Issue or submit a Pull Request.
 * **Want to get in touch?** If you'd like to discuss the project further, collaborate,
-or just say hello, feel free to open a GitHub Issue or start a Discussion.
+  or just say hello, feel free to open a GitHub Issue or start a Discussion.
 
 ---
 
@@ -296,5 +439,3 @@ or just say hello, feel free to open a GitHub Issue or start a Discussion.
 This library is released under the **MIT License**. Build great things!
 
 ---
-
-[▲ Back to Top](#simplibs-exception)

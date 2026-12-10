@@ -88,22 +88,24 @@ def assert_class_constructor(
         name=f"{intro}{subintro}test_str_contains_error_name",
         verbose=verbose,
     ):
-        assert _error_name in exc_str, (
-            f"Constructor failed to propagate error_name into str().\n"
-            f"Expected substring: {_error_name!r}\n"
-            f"Actual string output: {exc_str!r}"
-        )
+        if not (_error_name in exc_str):
+            raise AssertionError(
+                f"Constructor failed to propagate error_name into str().\n"
+                f"Expected substring: {_error_name!r}\n"
+                f"Actual string output: {exc_str!r}"
+            )
 
     with maybe_subtest(
         subtests,
         name=f"{intro}{subintro}test_str_contains_message",
         verbose=verbose,
     ):
-        assert _message in exc_str, (
-            f"Constructor failed to propagate message into str().\n"
-            f"Expected substring: {_message!r}\n"
-            f"Actual string output: {exc_str!r}"
-        )
+        if not (_message in exc_str):
+            raise AssertionError(
+                f"Constructor failed to propagate message into str().\n"
+                f"Expected substring: {_message!r}\n"
+                f"Actual string output: {exc_str!r}"
+            )
 
     return dummy_exc
 

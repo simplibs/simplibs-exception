@@ -1,4 +1,4 @@
-from .init_subclass import _type_matches, check_children_attributes
+from .init_subclass import check_children_attributes
 from .init_utils import (
     assemble_message,
     normalize_bool,
@@ -9,6 +9,7 @@ from .init_utils import (
     process_skip_locations,
 )
 from .new_method import add_exception_type
+from .pickling import rebuild_exception, reduce_exception, restore_exception_state
 
 
 _DESIGN_NOTES = """
@@ -24,5 +25,6 @@ governing how an exception instance is brought to life and securely configured.
 | :-------------------- | :-------------------------------------------- | :--------------------------------------------------------------------------- |
 | **New Method**        | `add_exception_type`                          | Dynamic exception type creation and class caching.                           |
 | **Init Utils**        | `assemble_message`, `normalize_*`, `process_*` | Input normalization, validation, and caller resolution utilities.            |
-| **Init Subclass**     | `check_children_attributes`, `_type_matches`  | Inheritance validation and subclass consistency checks.                      |
+| **Init Subclass**     | `check_children_attributes`                   | Inheritance validation and subclass consistency checks.                      |
+| **Pickling**          | `reduce_exception`, `rebuild_exception`, `restore_exception_state` | Pickle/copy support, including dynamically injected types.     |
 """

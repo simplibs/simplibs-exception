@@ -35,7 +35,8 @@ def assert_class_interface(
         name=f"{intro}{subintro}test_str",
         verbose=verbose,
     ):
-        assert isinstance(str(exc), str), f"str() of {exc_class.__name__} did not return a str."
+        # `str()` itself refuses a result that is not a str (TypeError), so this step proves that the call works.
+        str(exc)
 
     # 2. Verify developer-focused string representation
     with maybe_subtest(
@@ -43,7 +44,8 @@ def assert_class_interface(
         name=f"{intro}{subintro}test_repr",
         verbose=verbose,
     ):
-        assert isinstance(repr(exc), str), f"repr() of {exc_class.__name__} did not return a str."
+        # Same for `repr()`: a non-str result would already raise TypeError here.
+        repr(exc)
 
     # 3. Verify core telemetry dictionary export
     with maybe_subtest(
@@ -51,7 +53,8 @@ def assert_class_interface(
         name=f"{intro}{subintro}test_to_dict",
         verbose=verbose,
     ):
-        assert isinstance(exc.to_dict(), dict), f"to_dict() of {exc_class.__name__} did not return a dict."
+        if not isinstance(exc.to_dict(), dict):
+            raise AssertionError(f"to_dict() of {exc_class.__name__} did not return a dict.")
 
     # 4. Verify enriched debug dictionary export
     with maybe_subtest(
@@ -59,9 +62,8 @@ def assert_class_interface(
         name=f"{intro}{subintro}test_to_debug_dict",
         verbose=verbose,
     ):
-        assert isinstance(exc.to_debug_dict(), dict), (
-            f"to_debug_dict() of {exc_class.__name__} did not return a dict."
-        )
+        if not isinstance(exc.to_debug_dict(), dict):
+            raise AssertionError(f"to_debug_dict() of {exc_class.__name__} did not return a dict.")
 
     # 5. Verify string-serialized JSON export payload
     with maybe_subtest(
@@ -69,7 +71,8 @@ def assert_class_interface(
         name=f"{intro}{subintro}test_to_json",
         verbose=verbose,
     ):
-        assert isinstance(exc.to_json(), str), f"to_json() of {exc_class.__name__} did not return a str."
+        if not isinstance(exc.to_json(), str):
+            raise AssertionError(f"to_json() of {exc_class.__name__} did not return a str.")
 
     return exc
 
@@ -84,8 +87,9 @@ dunder formatting types and serializer data-export channels.
 
 ## Operational Verification Matrix
 The suite validates that the runtime execution outputs adhere strictly to the expected type specifications:
-- **`str(exc)` & `repr(exc)`:** Must yield valid string primitives, guaranteeing seamless integration
-  with terminal loggers, print routines, and trace representation engines.
+- **`str(exc)` & `repr(exc)`:** Must work without raising. There is no separate check of the result type:
+  Python itself raises `TypeError` for a `__str__` or `__repr__` that returns anything but a str, so such a
+  check could never fail. The two steps stay as subtests so that the report still names them.
 - **`to_dict()`:** Must yield a standard dictionary containing the baseline telemetry properties.
 - **`to_debug_dict()`:** Must yield an extended telemetry dictionary containing frame stack parameters
   and deeper metadata tracking variables.

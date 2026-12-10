@@ -2,7 +2,10 @@ from typing import TYPE_CHECKING, Any
 from simplibs.sentinels import UNSET
 # Inners
 from .SimpleExceptionData import SimpleExceptionData
+from ._helpers.lifecycle.pickling.reduce_exception import reduce_exception
+from ._helpers.lifecycle.pickling.restore_exception_state import restore_exception_state
 from ._helpers.lifecycle.init_utils import (
+    find_caught_exception,
     normalize_string,
     normalize_strings,
     normalize_exception,
@@ -37,7 +40,7 @@ class SimpleException(SimpleExceptionData, Exception):
         context: str | tuple[str, ...] | list[str] | None = None,
         how_to_fix: str | tuple[str, ...] | list[str] | None = None,
         error_name: str | None = None,
-        exception: Exception | type[Exception] | None = None,
+        exception: Exception | type[Exception] | tuple[Exception | type[Exception], ...] | None = None,
         get_location: bool | int | None = None,
         skip_locations: tuple[str, ...] | str | None = None,
         oneline: bool = False,
@@ -72,6 +75,12 @@ class SimpleException(SimpleExceptionData, Exception):
         # --- Initialize Exception base class, bypassing dataclass __init__ in MRO ---
         Exception.__init__(self, self.rendered_message)
 
+        # --- Link a caught exception as the direct cause (the effect of `raise ... from e`) ---
+        # An explicit `raise ... from None` / `from other` at the raise site still overrides this link.
+        caught = find_caught_exception(self.exception)
+        if caught is not None:
+            self.__cause__ = caught
+
     # -------------------------------------------------------------------------
     # Dunder methods
     # -------------------------------------------------------------------------
@@ -79,11 +88,14 @@ class SimpleException(SimpleExceptionData, Exception):
     def __new__(
         cls,
         *args: Any,
-        exception: type[Exception] | None = None,
+        exception: Exception | type[Exception] | tuple[Exception | type[Exception], ...] | None = None,
         **kwargs: Any
     ) -> "SimpleExceptionProtocol":
         """
-        Dynamically injects a foreign exception type into the class ancestors (MRO) if provided.
+        Dynamically injects foreign exception types into the class ancestors (MRO) if provided.
+
+        `exception` may be a class, a caught instance or a tuple of those; it is merged with the class-level
+        default. Unusable values are ignored and incompatible combinations raise a clear internal error.
 
         The allocator is looked up in the MRO of the resolved (possibly dynamic) class, not of
         the original `cls`, so foreign types with their own C layout (e.g. OSError family)
@@ -114,6 +126,22 @@ class SimpleException(SimpleExceptionData, Exception):
         Returns an unambiguous engineering string representation containing the class identity.
         """
         return f"<{self.__class__.__name__}(error_name={self.error_name!r})>"
+
+    # -------------------------------------------------------------------------
+    # Pickle / copy support
+    # -------------------------------------------------------------------------
+
+    def __reduce__(self) -> tuple:
+        """
+        Pickle recipe: rebuilds the real class (merging injected types back in when possible) and restores the state.
+        """
+        return reduce_exception(self)
+
+    def __setstate__(self, state: tuple) -> None:
+        """
+        Restores the attributes, `args` and the `__cause__` link captured by `__reduce__`.
+        """
+        restore_exception_state(self, state)
 
     # -------------------------------------------------------------------------
     # Transformators

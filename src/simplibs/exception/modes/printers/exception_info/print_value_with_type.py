@@ -1,5 +1,7 @@
 from typing import Any
 from simplibs.sentinels import UNSET
+# Outers
+from ..logfmt import logfmt_value
 
 
 def print_value_with_type(
@@ -20,20 +22,24 @@ def print_value_with_type(
             Structure: <PREFIX><REPR_STR> (<TYPE_NAME>)
             Examples:
                        Got:       'short string' (str)
-                       Got:       'this is a very long string that will be... [truncated, 15 chars]' (str)
+                       Got:       'this is a very long string that will be... [truncated, 15 chars] (str)
 
         Log Mode (_log_mode=True):
-            Structure: value=<REPR_STR> type=<TYPE_NAME>
+            Structure: value=<TEXT> type=<TYPE_NAME>
+                       (TEXT is the raw text of a str, otherwise repr(value); double-quoted when it contains
+                       spaces or special characters; `type` tells which one it is)
             Examples:
-                       value='short string' type=str
-                       value="'this is a very long string that will be... [truncated, 15 chars]'" type=str
+                       value=hello type=str
+                       value="[1, 2]" type=list
+                       value="this is a very long string that will be... [truncated, 15 chars]" type=str
     """
     # 1. Short-circuit if the value was never supplied
     if value is UNSET:
         return None
 
-    # 2. Extract the safe evaluation representation
-    repr_str = repr(value)
+    # 2. Extract the display text: standard mode shows repr (with quotes); log mode shows the raw text of a str
+    # (the quotes would be a second layer on top of logfmt quoting) and repr for everything else
+    repr_str = value if (_log_mode and isinstance(value, str)) else repr(value)
 
     # 3. Fallback to global application configuration if local override is omitted
     if max_length is None:
@@ -49,13 +55,9 @@ def print_value_with_type(
             f"... [truncated, {truncated_chars} chars]"
         )
 
-    # 5. LOG MODE: Build safe key-value attributes for indexers
+    # 5. LOG MODE: Build safe key-value attributes for indexers (quoted exactly once, truncation marker included)
     if _log_mode:
-        # If truncated, the string now contains plain text modifiers and spaces.
-        # We must re-wrap with !r to guarantee valid token encapsulation.
-        # Otherwise, the clean repr_str already possesses structural quotes.
-        final_val = repr_str if not is_truncated else f"{repr_str!r}"
-        return f"value={final_val} type={type(value).__name__}"
+        return f"value={logfmt_value(repr_str)} type={type(value).__name__}"
 
     # 6. STANDARD MODE: Human-focused presentation string containing explicit type markers
     return f"{prefix}{repr_str} ({type(value).__name__})"
@@ -73,17 +75,16 @@ Exceptions often intercept large payloads (e.g., massive JSON strings, database 
 or binary dumps). Printing these fully would flood stdout or log infrastructure. 
 The function calculates character boundaries and truncates excessive data, appending a 
 clear structural footprint marker showing exactly how many characters were sliced away:
-`"very_long_string..."... [truncated, 1500 chars]`.
+`'this is a very long... [truncated, 25 chars]`.
 
-## Log Mode Row Safety & Conditional Escaping
-When compiling logs (`_log_mode=True`), preserving format boundary structures is paramount. 
-The function uses a smart conditional format strategy:
-- **No Truncation**: The output of `repr(value)` is natively isolated with its own valid 
-  quotes (e.g., `'my_value'`). It is safe to emit as-is.
-- **Truncated Payload**: Because the truncation logic injects free-form bracket text 
-  `... [truncated, X chars]`, the string now contains raw spaces. Emitting this raw would 
-  break space-delimited log collectors. Re-wrapping with `!r` guarantees the modified 
-  string stays securely grouped within a single quoted field payload token.
+## Log Mode: one logfmt token per field
+In log mode a `str` value is taken as its raw text and any other value as its `repr()`; the text is truncated if needed and then
+goes through `logfmt_value` once, so the truncation marker is part of the text and is never quoted twice. The type follows
+as a second token:
+```text
+value=hello type=str
+value="[1, 2]" type=list
+```
 
 ## Usage
 Interposed as a fundamental observation layer inside rendering matrices:
@@ -94,44 +95,4 @@ lines = [
     print_value_with_type(data.value),
     # ...
 ]
-"""
-
-
-_DESIGN_NOTES = """
-# PrintValueWithTypeMixin
-
-## Purpose
-Builds a readable representation of the inspected value, including its type 
-and handling potential truncation of extremely long strings.
-
-## Truncation Logic
-To prevent the exception message from being overwhelmed by large data objects 
-(like massive dictionaries or long strings), the mixin automatically truncates 
-the `repr()` of the value.
-- **Default limit**: Controlled by `SimpleExceptionSettings.VALUE_TRUNCATION_LENGTH`.
-- **Manual override**: Can be specified via the `max_length` argument.
-- **Feedback**: If truncated, it appends a notice with the count of hidden characters.
-
-## Output Examples
-```
-# Standard:
-Got: "hello" (str)
-
-# Truncated:
-Got: "very long str..." [truncated, 450 chars] (str)
-
-# If value is UNSET:
-None
-```
-
-## Integration
-Like all output mixins, this one follows the unified signature: it accepts 
-the `SimpleExceptionData` object. This ensures consistency across all modes 
-(PRETTY, LOG, etc.) and keeps the rendering workflow predictable.
-
-## Notes
-- Returns `None` if `data.value` is `UNSET`. Callers typically use `if line: ...` 
-  to skip rendering this line entirely.
-- It uses `repr()` instead of `str()` to ensure that the representation 
-  is unambiguous (e.g., distinguishing between `'5'` and `5`).
 """

@@ -1,29 +1,81 @@
-# 🧠 `SimpleException`
+# 🧠 `exception/core/SimpleException`
 
-**The Active Execution Engine, Dynamic Inheritance, and Exception Lifecycle**
+**The exception you raise: it carries the report, and it can also be any standard exception.**
 
-The `SimpleException` class is the primary, executable component of the entire error framework. 
-While `SimpleExceptionData` acts as a passive data model, `SimpleException` represents the active runtime engine. 
-It merges the pure data state with the native control-flow capabilities of Python's built-in `Exception`, 
-orchestrates dynamic multiple inheritance (MRO) mutation, performs subclass safety audits during module import, 
-and compiles the final visual layout representation of the error.
+`SimpleException` is the executable half of the error framework. [`SimpleExceptionData`](README_DATA.md) holds the
+state as a plain data model; `SimpleException` merges that state with Python's `Exception`, builds the report from
+it, injects extra types into its own class hierarchy, audits subclasses when they are defined, and compiles the
+text that `str(error)` returns.
 
-> 💡 **Table of Contents:**
-> * [🔄 Lifecycle and Initialization Process](#-lifecycle-and-initialization-process)
-> * [⚙️ Attribute Normalization in **init**](#-attribute-normalization-in-__init__)
-> * [🧩 Dynamic Foreign Type Injection (MRO Mutation)](#-dynamic-foreign-type-injection-mro-mutation)
-> * [🛡️ Static Subclass Contract Verification (**init_subclass**)](#-static-subclass-contract-verification-__init_subclass__)
-> * [📍 Traceback Shifts and Transformations (with_location_offset)](#-traceback-shifts-and-transformations-with_location_offset)
-> * [🔌 Magic Dunder Methods](#-magic-dunder-methods)
+```python
+from simplibs.exception import SimpleException
+
+error = SimpleException("Cannot parse age", label="age", exception=ValueError)
+
+isinstance(error, ValueError)    # -> True
+error.label                      # -> 'age'
+```
+
+## A note on the initialization
+
+Standard Python `dataclasses` generate an `__init__` that resets class-level overrides back to their defaults.
+`SimpleException` overrides this entirely and runs its own pipeline (see *Lifecycle and initialization*), so the
+defaults a subclass declares are never lost.
 
 ---
 
-## 🔄 Lifecycle and Initialization Process
+## 🧭 Table of Contents
 
-Creating a `SimpleException` instance involves a strict validation, sanitization, and normalization phase. 
-Standard Python `dataclasses` automatically generate an `__init__` method that resets class-level overrides 
-back to default states. To protect developer settings, `SimpleException` overrides this behavior entirely 
-and drives its own custom initialization pipeline:
+* [`SimpleException`](#simpleexception)
+* [Lifecycle and initialization](#lifecycle-and-initialization)
+* [Attribute normalization in `__init__`](#attribute-normalization-in-__init__)
+* [Dynamic type injection (MRO mutation)](#dynamic-type-injection-mro-mutation)
+* [Subclass contract verification (`__init_subclass__`)](#subclass-contract-verification-__init_subclass__)
+* [`with_location_offset`](#with_location_offset)
+* [`__str__` and `__repr__`](#__str__-and-__repr__)
+* [Errors of this class](#errors-of-this-class)
+
+[⬅️ Back to main README](../README.md#-core--the-exception-its-data-and-its-settings)
+
+---
+
+### `SimpleException`
+
+Creates the exception: normalizes the parameters, resolves the extra types, and compiles the report.
+
+**Parameters:**
+* `message` (*str | None*, default `None`): The free-text message. The only parameter that can be passed by
+  position.
+* Every other parameter is keyword-only and is a field of [`SimpleExceptionData`](README_DATA.md), described in its
+  attribute matrix: `value` (default `UNSET`), `label`, `expected`, `problem`, `context`, `how_to_fix`,
+  `error_name`, `exception`, `get_location`, `skip_locations` and `oneline`.
+
+**Returns:**
+* `SimpleException`: An instance whose `str()` is the compiled report. It is also an instance of every type
+  passed in `exception=`.
+
+**Raises:**
+* `SimpleExceptionInternalError` (`INTERNAL_ERROR`): `exception=` holds a combination that cannot be built (see
+  *What can be passed to `exception=`*). A subclass with an unknown or mistyped attribute raises it when the class
+  is defined. An invalid value of any other parameter never raises: it falls back to the class default.
+
+**Example usage:**
+```python
+from simplibs.exception import SimpleException
+
+error = SimpleException("Cannot parse age", label="age", exception=ValueError)
+
+"Cannot parse age" in str(error)      # -> True
+SimpleException("x", label=5).label   # -> None
+```
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+### Lifecycle and initialization
+
+Creating a `SimpleException` is a strict validation, sanitization and normalization pipeline:
 
 ```
 [User raises SimpleException]
@@ -42,218 +94,373 @@ and drives its own custom initialization pipeline:
              │
              ▼
      3. Exception.__init__(self, rendered_message) (Binds finalized text to interpreter core)
-
 ```
 
-[🔼 Back to Top](#-simpleexception)
+[▲ Back to top](#-table-of-contents)
 
 ---
 
-## ⚙️ Attribute Normalization in `__init__`
+### Attribute normalization in `__init__`
 
-Upon entering the constructor, all incoming arguments are processed by highly specialized sanitization functions 
-to guarantee type safety and runtime predictability:
+Every incoming argument is processed by a specialized function, so that the types are safe and the behavior is
+predictable:
 
-* **`normalize_string` & `normalize_bool`:** 
-Validate whether the passed argument matches the expected primitive type (`str` or `bool`). 
-If the verification fails or an invalid argument is supplied, they fall back 
-safely to the default class-level attribute value.
-* **`normalize_strings` (For `problem`, `context`, `how_to_fix`):**  
-Accepts a raw string or a collection (`list`, `tuple`). 
-It filters out empty strings and non-string types.  
-**Optimization:** If the cleaned collection contains only a single line, 
-it automatically flattens it to a plain `str`. If it contains multiple lines, 
-it returns them as a sanitized `tuple[str, ...]`.
-* **`normalize_exception`:** 
-Verifies whether the `exception` parameter is an active exception instance 
-(e.g., captured via `except Exception as e`) or an exception class reference (e.g., `ValueError`). 
-Any unmapped payload types are replaced with the class-level default.
-* **`process_skip_locations`:** 
-Ensures that local workspace patterns ignored during a specific raise do not override global settings. 
-It sequentially merges: the local override patterns + `SimpleExceptionSettings.LOCATION_BLACKLIST` + 
-`SimpleExceptionSettings._SYSTEM_BLACKLIST` to produce the final, merged traceback blacklist.
-* **`assemble_message` (Message Assembly):** 
-Evaluates the `oneline` formatting flag. If active, it instantly forces a flattened visual layout 
-via the `ONELINE` presentation mode. Otherwise, it delegates message compilation 
-to the globally configured layout engine in `SimpleExceptionSettings.MESSAGE_MODE`. 
-The resulting visual block is written to `self.rendered_message` and bound directly 
-to the native `Exception.__init__` constructor.
+* **`normalize_string` and `normalize_bool`:** Validate that the argument has the expected primitive type (`str`
+  or `bool`). If it does not, they fall back to the default class-level attribute value.
+* **`normalize_strings` (for `problem`, `context`, `how_to_fix`):** Accepts a raw string or a collection (`list`,
+  `tuple`) and filters out empty strings and non-string items. **Optimization:** a collection that is left with a
+  single line is flattened to a plain `str`; several lines become a sanitized `tuple[str, ...]`.
+* **`normalize_exception`:** Accepts the `exception` parameter as a caught instance (for example from `except
+  Exception as e`), a class reference (`ValueError`) or a tuple of those. It merges it with the class-level
+  default, ignores unusable values and removes redundant entries. `__new__` uses it too, so both phases agree.
+* **`find_caught_exception`:** Extracts the caught instance from the normalized value; `__init__` links it as
+  the `__cause__`.
+* **`process_skip_locations`:** Makes sure that the patterns ignored during one raise do not override the global
+  settings. It merges the local patterns, `SimpleExceptionSettings.LOCATION_BLACKLIST` and the system blacklists
+  (`_SYSTEM_BLACKLIST`, plus `_ECOSYSTEM_BLACKLIST` unless `SHOW_INTERNAL_FRAMES` is on) into the final,
+  de-duplicated blacklist.
+* **`assemble_message`:** Evaluates the `oneline` flag. If it is on, the `ONELINE` mode is forced; otherwise the
+  message is compiled by the mode in `SimpleExceptionSettings.MESSAGE_MODE`. The result is written to
+  `self.rendered_message` and handed to the native `Exception.__init__`.
 
-[🔼 Back to Top](#-simpleexception)
+[▲ Back to top](#-table-of-contents)
 
 ---
 
-## 🧩 Dynamic Foreign Type Injection (MRO Mutation)
+### Dynamic type injection (MRO mutation)
 
-One of the most powerful architectural features of `SimpleException` is its ability 
-to **dynamically mutate its own Method Resolution Order (MRO)** at runtime. 
-This process is driven by the `add_exception_type` utility during the `__new__` allocation phase.
+`SimpleException` can change its own Method Resolution Order at runtime. The `add_exception_type` utility does it
+during the `__new__` allocation.
 
-### ❓ Why Is This Necessary?
+#### Why it is needed
 
-When integrating this library into an existing codebase, or when catching a third-party error 
-(such as `requests.exceptions.HTTPError` or Python's built-in `ValueError`), 
-you want to raise a beautifully formatted `SimpleException` while preserving the ability 
-for upstream error-handling blocks to intercept it using the original exception class.
+When you integrate the library into existing code, or catch a third-party error (`requests.exceptions.HTTPError`,
+Python's own `ValueError`), you want to raise a well-formed `SimpleException` and still let the upstream
+`except` blocks catch it by the original class.
 
-### 🛠️ Under the Hood Mechanics
+#### How it works
 
-When a developer passes a foreign exception class or instance through the `exception` argument, 
-the system performs the following steps:
+When a foreign exception class or instance is passed in `exception`:
 
-1. **Defensive Instantiation Flattening:** 
-If an active exception instance is passed, the engine extracts its underlying class type (`type(exception)`).
-2. **Redundancy Guard:** 
-If the dynamic target is already a subclass of the exception type (verified via `issubclass`), 
-the mutation is bypassed.
-3. **Synthetic Class Generation:** 
-Utilizing Python's low-level `type(name, bases, dict)` constructor, the engine spawns a new, 
-runtime-synthetic hybrid class that inherits from both your `SimpleException` subclass 
-and the foreign exception class.
-4. **High-Performance Memory Caching:** 
-Spawning runtime types is computationally expensive. To eliminate CPU overhead, the engine caches 
-these dynamic classes inside a private dictionary cache (`_dynamic_cls_cache`) in settings. 
-Subsequent instantiation of identical MRO combinations resolves instantly.
-5. **Allocation via the Resolved Class:** 
-The instance is allocated with `super(SimpleException, resolved_cls).__new__(resolved_cls)`, 
-so the allocator is looked up in the MRO of the dynamic hybrid class. This is what allows 
-foreign types with their own C-level layout (`OSError`, `FileNotFoundError`, `PermissionError`, ...) 
-to be injected just like `ValueError`.
+1. **Normalization.** `normalize_exception` accepts a class, a caught instance or a tuple of those, merges them
+   with the class-level default (default first), ignores unusable values and removes redundant entries.
+2. **Flattening.** Every entry is reduced to its class (`type(exception)` for an instance).
+3. **Redundancy guard.** Classes that the host class already inherits (checked with `issubclass`) are skipped. If
+   nothing new is left, the mutation is bypassed.
+4. **Synthetic class generation.** The `type(name, bases, dict)` constructor creates a hybrid class that inherits
+   from your `SimpleException` subclass and from every requested foreign class. The hybrid copies `__module__`
+   and `__qualname__` of the host class, so tracebacks and logs name the real class.
+5. **Caching.** Creating types at runtime is expensive, so the hybrids are cached in a private dictionary
+   (`_dynamic_cls_cache`) in the settings, keyed by `(host class, *types)`. The same combination resolves
+   instantly the next time.
+6. **Allocation through the resolved class.** The instance is allocated with
+   `super(SimpleException, resolved_cls).__new__(resolved_cls)`, so the allocator is looked up in the MRO of the
+   hybrid. That is what lets foreign types with their own C-level layout (`OSError`, `FileNotFoundError`,
+   `PermissionError`, ...) be injected just like `ValueError`.
 
 ```python
+from simplibs.exception import ParamError, SimpleException
+
+def convert(text):
+    try:
+        return int(text)
+    except ValueError as err:
+        raise SimpleException("Failed to convert value", exception=err)
+
 try:
-    int("non_numeric_text")
-except ValueError as err:
-    # 1. Spawns a dynamic runtime hybrid (SimpleException + ValueError)
-    # 2. Raises the hybrid instance
-    raise SimpleException("Failed to convert value", exception=err)
+    convert("non_numeric_text")
+except ValueError:                      # the upstream block catches our SimpleException
+    handled = True
 
-# --- Upstream in your application ---
-except ValueError:
-    # This block successfully intercepts our SimpleException!
-    # Python's native isinstance(error, ValueError) evaluates to True.
+handled                                 # -> True
+type(ParamError("x", exception=ValueError)).__name__       # -> 'ParamError'
+type(ParamError("x", exception=ValueError)).__module__ == ParamError.__module__    # -> True
 ```
 
 ```python
+from simplibs.exception import SimpleException
+
 try:
     raise SimpleException("Access denied", exception=PermissionError)
-except PermissionError:
-    ...  # Caught — isinstance(error, PermissionError) is True
+except PermissionError as error:
+    caught = error
+
+isinstance(caught, PermissionError)     # -> True
+caught.errno                            # -> None
 ```
 
-> ℹ️ **Note on `OSError` family:** only `except` / `isinstance()` compatibility is guaranteed.
-> The attributes `errno`, `strerror` and `filename` remain `None`, because the instance is initialized
-> by `SimpleException.__init__`, not by `OSError.__init__`.
+> ℹ️ **Note on the `OSError` family:** only `except` and `isinstance()` compatibility is guaranteed. The attributes
+> `errno`, `strerror` and `filename` stay `None`, because the instance is initialized by
+> `SimpleException.__init__`, not by `OSError.__init__`. The original values are still available on the caught
+> instance (`error.__cause__` / `error.exception`).
 
-[🔼 Back to Top](#-simpleexception)
+#### What can be passed to `exception=`
 
----
+| Value | Effect |
+| :---- | :----- |
+| a class (`ValueError`) | The error can also be caught as that type. |
+| a caught instance (`e`) | Same, and its message is rendered as the `Intercepted exception` block; it becomes the `__cause__`. |
+| a tuple/list (`(LibraryError, e)`) | Several types at once: every class is injected, at most one instance keeps its message. |
+| anything else (string, number, `None`) | Ignored (like every other invalid parameter); the class-level default applies. |
 
-## 🛡️ Static Subclass Contract Verification (`__init_subclass__`)
-
-When writing domain-specific custom exceptions (e.g., `class DatabaseConnectionError(SimpleException)`), 
-developers can easily make typos when defining class-level configuration variables. 
-Standard Python classes only surface these errors when the specific line of code is evaluated at runtime.
-
-`SimpleException` intercepts this by overriding the `__init_subclass__` hook. 
-It executes the `check_children_attributes` audit **at module import time (class definition time)**. 
-If a developer defines an invalid sub-exception class, the application will refuse to start, 
-throwing an early exception with precise remediation steps.
-
-### 🔍 Import-Time Class Audits
-
-1. **Anti-Typo Guard (Strict Whitelisting):** 
-Compares all public attributes defined on the subclass against the known annotations 
-in the parent `SimpleExceptionData`. If the subclass introduces an unrecognized attribute 
-(e.g., writing `contextt = ...` instead of `context = ...`), the system halts with an error 
-showing the list of permitted attributes and identifying missing items.
-2. **Strict Default Value Type Checking:** 
-Every class-level default value defined on a subclass must strictly match the type annotations 
-of the parent class. This check is processed by a recursive evaluator named `_type_matches`, which:
-   * Natively supports complex type unions (e.g., `str | UnsetType` or `str | tuple[str, ...] | None`).
-   * Handles parameterized generics (e.g., `tuple[str, ...]`) by validating the value against 
-   the origin container class (`tuple`).
-   * Respects `Any` as an absolute match.
-
-
-
-If a type mismatch is detected, the framework raises a `SimpleExceptionInternalError` 
-detailing the offending attribute, the invalid type passed, the expected type constraint, 
-and clear instructions on how to resolve the mismatch.
-
-[🔼 Back to Top](#-simpleexception)
-
----
-
-## 📍 Traceback Shifts and Transformations (`with_location_offset`)
-
-In modular codebases, middleware layers, or API router frameworks, you frequently capture 
-an exception in one context and re-raise it in another. If you re-raise the exception directly, 
-the location-tracking engine points to your internal middleware wrapper, 
-which is unhelpful to application-level developers.
-
-The `with_location_offset(offset=1)` method resolves this by shifting the filesystem lookup 
-scanner deeper down the active execution stack.
-
-### 🔬 Offset Calculation and Immutability
-
-To prevent side effects and keep exception states predictable, `with_location_offset` 
-does not mutate the active exception instance. Instead, it instantiates a clean, 
-identical clone with an adjusted `get_location` depth:
-
-* **If `get_location` is disabled (`False`):** 
-It remains strictly `False`. Shifting is ignored because stack tracing has been explicitly disabled.
-* **If `get_location` is enabled as a default boolean flag (`True` or `1`):** 
-The offset is added directly to the baseline: $\text{new\_depth} = 1 + \text{offset}$.
-* **If `get_location` is set to a custom integer depth:** 
-A standard arithmetic adjustment is applied: $\text{new\_depth} = \text{current\_depth} + \text{offset}$.
-
-### 📖 Practical Example: Database Middleware Wrapper
+* **Merge with the class default:** a subclass that declares `exception = ValueError` (or a tuple of classes,
+  `exception = (LibraryError, ValueError)`) stays catchable as all of them even when a call adds more types (the
+  default comes first). Earlier versions replaced the default. A caught *instance* cannot be a class-level default.
+* **Redundant entries disappear:** `(Exception, ValueError)` becomes `ValueError`; an instance makes its own class
+  redundant; a second instance contributes only its class. This also removes Python's MRO-order trap.
+* **Stored form:** one value stays one value (class or instance), several become a tuple in `error.exception`.
+* **Impossible combinations fail clearly:** builtin exceptions with different C-level layouts (`OSError` with
+  `UnicodeDecodeError`), or a type derived from the raised class itself, raise a `SimpleExceptionInternalError`
+  naming the class and the types.
 
 ```python
+from simplibs.exception import ParamError
+
+ParamError("x", exception=ValueError).exception                  # -> <class 'ValueError'>
+ParamError("x", exception=(Exception, ValueError)).exception     # -> <class 'ValueError'>
+ParamError("x", exception="text").exception                      # -> None
+ParamError("x", exception=(OSError, UnicodeDecodeError))         # -> raises: two incompatible C-level layouts
+```
+
+#### The caught exception becomes the cause
+
+Passing a caught instance has the effect of `raise ... from e` without writing it: the instance is set as
+`__cause__`, so Python prints *"The above exception was the direct cause of the following exception"* with the
+original traceback, and the rendered message adds the `Intercepted exception` block at its end.
+
+```python
+from simplibs.exception import ParamError
+
+try:
+    int("abc")
+except ValueError as caught:
+    error = ParamError("Cannot parse age", label="age", exception=caught)
+    original = caught
+
+error.__cause__ is original             # -> True
+isinstance(error, ValueError)           # -> True
+```
+
+An explicit `raise ... from None` (or `from other`) at the raise site still wins, so the caller keeps control.
+Compared with a plain `from e`, the benefit is that the new error is also *catchable* as `ValueError`.
+
+#### Catching everything a library raises (marker classes)
+
+A library does not need its own tree of exception classes. It declares **one tiny marker class** and passes it with
+every error it raises, next to the shared, categorized classes:
+
+```python
+from simplibs.exception import ParamError
+
+class SimplibsValidationError(Exception):    # in the library, exported
+    pass
+
+error = ParamError("age must be positive", label="age", exception=SimplibsValidationError)
+
+isinstance(error, SimplibsValidationError)   # -> True
+isinstance(error, ParamError)                # -> True
+```
+
+The first check lets a caller catch the whole library, the second one a category.
+
+* The marker should derive from plain `Exception`: it is importable, documented and visible to IDEs and type
+  checkers, unlike a class created from a string at runtime.
+* To avoid repeating the argument, wrap it once per library:
+  `def param_error(**kw): return ParamError(exception=SimplibsValidationError, **kw)`.
+* To also keep a caught instance: `exception=(SimplibsValidationError, caught)`.
+* Or declare the marker **once on a base class** instead of at every raise. The class-level default may be a class
+  or a tuple of classes:
+
+```python
+from simplibs.exception import ParamError
+
+class SimplibsValidationError(Exception):
+    pass
+
+class SimplibsParamError(ParamError):
+    error_name = "SIMPLIBS_PARAM_ERROR"
+    exception = (SimplibsValidationError, ValueError)
+
+error = SimplibsParamError("age must be positive", label="age")
+
+isinstance(error, SimplibsValidationError)   # -> True
+isinstance(error, ValueError)                # -> True
+isinstance(error, ParamError)                # -> True
+```
+
+#### Crossing process boundaries (`pickle`, `copy`)
+
+Exceptions travel between processes whenever an error is raised in a worker and caught in the parent
+(`multiprocessing`, `ProcessPoolExecutor`, joblib, Celery, Dask). Python serializes them with `pickle`. Every
+exception of the library supports this, including those built with `exception=...`:
+
+* The unpickled error keeps its **message, fields, rendered text, location and caught exception** exactly as they
+  were. Nothing is rendered or looked up again on the other side, and the caught instance is the `__cause__` again.
+* The injected types are **restored**: in the parent you can still write `except SimplibsValidationError`. A
+  dynamic class cannot be pickled by name, so the error is pickled as a recipe (the real class plus the injected
+  types) and the hybrid class is rebuilt on the other side.
+* **Safety net:** only types that can be found again by their qualified name are part of the recipe. A marker class
+  declared inside a function is dropped instead of making the whole error unpicklable; the error then arrives as
+  its real class (for example `ParamError`) with all its data, but without being catchable by that one type.
+* `copy.copy` and `copy.deepcopy` use the same mechanism.
+
+```python
+import pickle
+from simplibs.exception import ParamError
+
+class Marker(Exception):    # at module level, so that the receiving process can import it
+    pass
+
+error = ParamError("bad", label="age", exception=Marker)
+restored = pickle.loads(pickle.dumps(error))
+
+isinstance(restored, Marker)        # -> True
+str(restored) == str(error)         # -> True
+```
+
+**Requirements and limits**
+
+* The real class and the marker classes must be importable in the worker and in the parent. Declare markers at
+  module level, as you would anyway.
+* A caught exception *instance* passed as `exception=e` is carried along, so it must itself be picklable, as for
+  any exception chain. (`concurrent.futures` additionally replaces `__cause__` with the worker's traceback; the
+  original instance remains available as `error.exception`.)
+* `__traceback__` is never pickled (a Python rule for all exceptions).
+
+Without this support, an error with an injected type raised in a worker would have been replaced in the parent by
+a generic `PicklingError`, hiding the actual problem.
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+### Subclass contract verification (`__init_subclass__`)
+
+When you write your own exceptions (`class DatabaseConnectionError(SimpleException)`), a typo in a class-level
+setting is easy to make, and ordinary Python classes show it only when that line runs. `SimpleException`
+overrides the `__init_subclass__` hook and runs the `check_children_attributes` audit **when the class is
+defined**, usually at import. An invalid subclass makes the application refuse to start, with precise remediation
+steps.
+
+#### The audits
+
+1. **Anti-typo guard (strict whitelist):** Compares all public attributes defined on the subclass with the
+   annotations of `SimpleExceptionData`. An unrecognized attribute (`contextt = ...` instead of `context = ...`)
+   stops the import with the list of permitted attributes.
+2. **Strict default value types:** Every class-level default must match the annotation of the parent. The check is
+   done by the recursive evaluator `_type_matches`, which:
+   * supports type unions (`str | UnsetType`, `str | tuple[str, ...] | None`),
+   * handles parameterized generics (`tuple[str, ...]`) by validating against the origin container (`tuple`),
+   * treats `Any` as an absolute match.
+
+A mismatch raises a `SimpleExceptionInternalError` that names the offending attribute, the invalid type, the
+expected type and how to resolve it.
+
+```python
+from simplibs.exception import SimpleException
+
+class DatabaseConnectionError(SimpleException):
+    contextt = "typo"                  # -> raises: an unknown attribute, `context` was meant
+
+class BadLocation(SimpleException):
+    get_location = "yes"               # -> raises: the default has the wrong type
+```
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+### `with_location_offset`
+
+In modular code, middleware layers or API routers you often catch an exception in one place and raise it again in
+another. Raised directly, the location lookup would point at your wrapper, which does not help the people who use
+the application. `with_location_offset(offset=1)` moves the reported location further along the chain of relevant
+frames that the exception captured when it was created.
+
+**Parameters:**
+* `offset` (*int*, default `1`): The number of relevant frames to move the reported location.
+
+**Returns:**
+* `SimpleException`: A **new** exception, identical to the original but with the moved location. The original is
+  not changed.
+
+**Raises:**
+* Nothing of its own.
+
+**Example usage:**
+```python
+from simplibs.exception import SimpleException
+
 def safe_db_execute(query):
     try:
-        return db.execute(query)
-    except DatabaseError as err:
-        # We want to raise our custom error, but point to where safe_db_execute was called!
+        raise ConnectionError("connection lost")        # stands for db.execute(query)
+    except ConnectionError as err:
         exc = SimpleException("Database transaction failed", exception=err)
-        
-        # Shift the stack trace analyzer 1 frame deeper to bypass this wrapper function
-        raise exc.with_location_offset(1)
+        raise exc.with_location_offset(1)               # one frame out, past this wrapper
+
+def handler():
+    safe_db_execute("SELECT 1")
+
+try:
+    handler()
+except SimpleException as error:
+    caught = error
+
+caught.caller_info["function"]    # -> 'handler'
 ```
 
-Upon creation, the cloned exception executes the stack scanning engine at the modified frame depth, 
-captures the real caller's source file and line, and completely re-compiles 
-its visual terminal presentation layout.
+#### Offset calculation and immutability
 
-[🔼 Back to Top](#-simpleexception)
+The method does not change the active exception: it creates a clean, identical clone with an adjusted
+`get_location` depth.
+
+* **`get_location` is disabled (`False` or `0`):** It stays disabled. Shifting is ignored, because the stack that
+  would be needed no longer exists.
+* **`get_location` is the default flag (`True` or `1`):** The offset is added to the baseline:
+  `new_depth = 1 + offset`.
+* **`get_location` is a custom integer depth:** `new_depth = current_depth + offset`.
+* **Bounds:** the new depth is never lower than `1` (a negative offset cannot mute the location by accident), and
+  a depth beyond the end of the chain resolves to the outermost relevant frame.
+
+The clone does **not** scan the stack again. It receives the frame chain captured when the original exception was
+created, selects the frame at the new depth (the real caller's source file and line), and compiles its report
+again. Because the chain is fixed at creation, the result is the same wherever the offset is applied from.
+
+[▲ Back to top](#-table-of-contents)
 
 ---
 
-## 🔌 Magic Dunder Methods
+### `__str__` and `__repr__`
 
-To ensure seamless integration with standard Python logging frameworks, 
-consoles, and testing utilities, `SimpleException` implements several key magic methods:
+For standard logging frameworks, consoles and testing tools, `SimpleException` implements two magic methods.
 
-### `__str__(self) -> str`
-
-Returns the compiled, formatted visual text layout block (`self.rendered_message`). 
-When the interpreter, testing framework, or log aggregator prints the exception, 
-the beautifully formatted terminal panel or compact log line displays naturally.
-
-### `__repr__(self) -> str`
-
-Returns an unambiguous engineering signature containing the precise class name and the category key:
+* **`__str__(self) -> str`** returns the compiled text of the report (`self.rendered_message`). Whatever prints the
+  exception (the interpreter, a testing framework, a log aggregator) shows the card or the log line.
+* **`__repr__(self) -> str`** returns an unambiguous signature with the class name and the category key. It reads
+  `self.__class__.__name__`, so it names the real class also for the runtime hybrids.
 
 ```python
-repr(error)  # Returns: <DatabaseConnectionError(error_name='DB_CONNECTION_FAILED')>
+from simplibs.exception import ParamError, SimpleException
+
+class DatabaseConnectionError(SimpleException):
+    error_name = "DB_CONNECTION_FAILED"
+
+repr(DatabaseConnectionError())              # -> "<DatabaseConnectionError(error_name='DB_CONNECTION_FAILED')>"
+repr(ParamError("x", exception=ValueError))  # -> "<ParamError(error_name='PARAM_ERROR')>"
 ```
 
-Because it dynamically reads `self.__class__.__name__`, it displays the correct class names 
-even when inspecting synthetic, runtime-generated MRO hybrid classes (e.g., `SimpleException_ValueError`).
-
-[🔼 Back to Top](#-simpleexception)
+[▲ Back to top](#-table-of-contents)
 
 ---
 
-[⬅️ Back to README](../README.md)
+### Errors of this class
+
+| Error name | Card | Wraps | When |
+|------------|------|-------|------|
+| `INTERNAL_ERROR` | `SimpleExceptionInternalError` | | A subclass declares an unknown attribute or a default of the wrong type (at class definition), or `exception=` holds a combination that cannot be built. |
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+[⬅️ Back to main README](../README.md#-core--the-exception-its-data-and-its-settings)

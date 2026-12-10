@@ -89,16 +89,6 @@ def assert_function_raises(
                 f"invalid_params=(value,) or Kwargs instance."
             )
 
-        # Re-verify within the subtest context for standard report logging
-        with maybe_subtest(
-            subtests,
-            name=f"{intro}test_exception_type",
-            verbose=verbose,
-        ):
-            assert isinstance(exc, exception_type), (
-                f"Expected an exception of type {exception_type!r}, got {type(exc).__name__}."
-            )
-
     return exc
 
 
@@ -120,6 +110,8 @@ guaranteed exception interception, and strict type verification into a clean, re
    the engine aborts execution using `pytest.fail`. This hard stop prevents cascading, unreadable
    `AttributeError` exceptions from running inside subsequent field-telemetry blocks when a function
    unexpectedly throws a standard runtime error (e.g., a native `TypeError` due to a parameter mismatch).
+   The guard is the whole type check: a second check inside a subtest, run after it, could not fail and was
+   removed, so a passing check no longer adds a `test_exception_type` line to the verbose report.
 4. **No Exception At All:** In verbose mode a failed subtest does not stop the test, so the missing
    exception is caught explicitly (`caught is None`) and reported by `pytest.fail` with the called
    arguments, instead of failing later on an empty `pytest.raises` context.

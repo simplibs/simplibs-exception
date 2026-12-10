@@ -22,17 +22,17 @@ def test_standard_mode_custom_prefix():
 def test_log_mode_with_label():
     """Verifies Log Mode behavior: both identity tokens must be cleanly wrapped via repr (!r) for multi-word safety."""
     result = print_intro("VALIDATION ERROR", "my-label", _log_mode=True)
-    assert result == "error='VALIDATION ERROR' label='my-label'"
+    assert result == 'error="VALIDATION ERROR" label=my-label'
 
 
 def test_log_mode_without_label():
     """
     Architectural Contract: Verifies Log Mode row compilation when label is omitted.
-    Ensures that the core error name identifier is strictly wrapped via repr (!r)
+    Ensures that an error name containing a space is double-quoted as a valid logfmt value
     to prevent space-delimited log parser fragmentation.
     """
     result = print_intro("VALIDATION ERROR", None, _log_mode=True)
-    assert result == "error='VALIDATION ERROR'"
+    assert result == 'error="VALIDATION ERROR"'
 
 
 def test_empty_string_label_is_treated_as_falsy():

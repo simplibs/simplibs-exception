@@ -1,3 +1,6 @@
+from ..logfmt import logfmt_value
+
+
 def print_intro(
     error_name: str,
     label: str | None,
@@ -17,16 +20,16 @@ def print_intro(
                        ⚠️ VALUE_ERROR: Invalid email format
 
         Log Mode (_log_mode=True):
-            Structure: error='<ERROR_NAME>'[ label='<LABEL>']
+            Structure: error=<ERROR_NAME>[ label=<LABEL>]   (a value is double-quoted only when needed)
             Examples:
-                       error='VALUE_ERROR'
-                       error='VALUE_ERROR' label='Invalid email format'
+                       error=VALUE_ERROR
+                       error=VALUE_ERROR label="Invalid email format"
     """
     # 1. LOG MODE: Structured key-value formatting for log parsers
     if _log_mode:
         if label:
-            return f"error={error_name!r} label={label!r}"
-        return f"error={error_name!r}"
+            return f"error={logfmt_value(error_name)} label={logfmt_value(label)}"
+        return f"error={logfmt_value(error_name)}"
 
     # 2. STANDARD MODE: Human-readable presentation header with visual emoji prefix
     if label:
@@ -49,13 +52,11 @@ This printer behaves fundamentally differently based on the operational mode:
    together naturally (e.g., `⚠️ VALIDATION_ERROR: Invalid Email Format`).
 2. **Log Mode**: Strips away all decorative elements like emojis and prefixes 
    to maintain clean, machine-parsable logging fields. It renders a normalized 
-   key-value output (e.g., `error='VALIDATION_ERROR' label='Invalid Email Format'`).
+   key-value output (e.g., `error=VALIDATION_ERROR label="Invalid Email Format"`).
 
-## Use of Explicit Repr (!r) in Logs
-When processing log emission, if a `label` is provided, it is sanitized using 
-the `!r` formatting flag. Because user-supplied labels might contain spaces, 
-quotes, or unexpected characters, wrapping them in their native string representation 
-prevents key-value parser breakage in log analytics stacks (e.g., Elasticsearch/Kibana).
+## Log Mode Quoting
+In log mode the `error_name` and the `label` go through `logfmt_value`: a name without spaces stays bare and a label with
+spaces is double-quoted, so the pair stays two clean tokens for log analytics stacks (Elasticsearch/Kibana).
 
 ## Usage
 Invoked as the leading metadata field in both `PrettyMessage` and log rendering routines:

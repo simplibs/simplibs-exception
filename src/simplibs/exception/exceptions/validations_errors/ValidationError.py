@@ -10,7 +10,7 @@ class ValidationError(SimpleError):
     specific validation contexts (e.g. a function parameter) should subclass
     this rather than being raised directly.
     """
-    pass
+    error_name: str = "VALIDATION_ERROR"
 
 
 _DESIGN_NOTES = """

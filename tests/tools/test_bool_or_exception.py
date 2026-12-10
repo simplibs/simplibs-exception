@@ -24,16 +24,50 @@ def test_return_bool_false_raises_exception():
     assert exc.value.label == "x"
 
 
-def test_get_location_offset_increment():
+def test_get_location_is_passed_through_untouched():
     """
-    Verifies that explicit integer depth passes through the tool helper
-    with the +1 offset adjustment to maintain frame accuracy.
+    The helper's own frame is always hidden from the location lookup, so no offset compensation is needed:
+    an explicit depth reaches SimpleException exactly as given (earlier versions added +1, which was wrong).
     """
-    # Pokud zadáme get_location=1, helper by měl interně volat SimpleException(get_location=2)
     with pytest.raises(SimpleException) as exc:
         bool_or_exception(False, get_location=1)
 
-    assert exc.value.get_location == 2
+    assert exc.value.get_location == 1
+
+
+def _raised_through_helper(**options):
+    def user_validate():
+        return bool_or_exception(False, label="x", **options)
+
+    def user_caller():
+        return user_validate()
+
+    with pytest.raises(SimpleException) as info:
+        user_caller()
+    return info.value
+
+
+def test_default_location_points_to_the_function_that_called_the_helper():
+    """The helper behaves like a direct raise: the reported frame is the function that called it."""
+    assert _raised_through_helper().caller_info["function"] == "user_validate"
+
+
+def test_explicit_depth_one_equals_the_default():
+    """Regression: an explicit 1 used to land one frame further than the default."""
+    assert _raised_through_helper(get_location=1).caller_info["function"] == "user_validate"
+
+
+def test_depth_two_moves_exactly_one_frame_further():
+    """Depth 2 is the caller of the function that called the helper."""
+    assert _raised_through_helper(get_location=2).caller_info["function"] == "user_caller"
+
+
+def test_false_and_zero_keep_the_location_muted():
+    """Regression: because bool is an int, False/0 used to become 1 and silently re-enable the location."""
+    for muted in (False, 0):
+        exc = _raised_through_helper(get_location=muted)
+        assert exc.get_location == muted
+        assert exc.caller_info is None
 
 
 def test_oneline_flag_propagation():

@@ -8,7 +8,7 @@ class ParamError(ValidationError):
     Specialization of `ValidationError` scoped specifically to parameters —
     as opposed to validation of arbitrary data (config, payloads, etc.).
     """
-    pass
+    error_name: str = "PARAM_ERROR"
 
 
 _DESIGN_NOTES = """

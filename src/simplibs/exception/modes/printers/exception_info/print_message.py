@@ -1,3 +1,6 @@
+from ..logfmt import logfmt_value
+
+
 def print_message(
     message: str | None,
     *,
@@ -15,15 +18,15 @@ def print_message(
             Example:   Message:   The requested user ID was not found in the database.
 
         Log Mode (_log_mode=True):
-            Structure: message='<MESSAGE>'
-            Example:   message='The requested user ID was not found in the database.'
+            Structure: message=<MESSAGE>   (double-quoted when it contains spaces or special characters)
+            Example:   message="The requested user ID was not found in the database."
     """
     if not message:
         return None
 
-    # 1. LOG MODE: Secure string representation for log aggregators
+    # 1. LOG MODE: Valid logfmt token for log aggregators
     if _log_mode:
-        return f"message={message!r}"
+        return f"message={logfmt_value(message)}"
 
     # 2. STANDARD MODE: Human-friendly literal message rendering with a fixed prefix margin
     return prefix + message
@@ -43,11 +46,10 @@ It aligns perfectly with the standard fixed-width layout margin strategy by prep
 the standard 11-character `prefix` (`"Message:   "`), maintaining visual uniformity 
 across the entire rendering panel.
 
-## Log Mode Row Safety via Repr (!r)
-When `_log_mode=True`, the core message text is safely encapsulated using the `!r` formatting 
-flag. Because user-defined error messages frequently contain spaces, quotes, punctuation, 
-or dynamic runtime values, string escaping via `repr()` is critical to ensure that row-based 
-log parsers read the entire message token as a single bounded field value.
+## Log Mode: one logfmt token
+When `_log_mode=True`, the text goes through `logfmt_value`: it is written bare when it is a simple word and
+double-quoted, with JSON-style escaping, otherwise (`message="..."`). Quoting happens once, in `logfmt_value`, so the
+printer needs no escaping of its own.
 
 ## Usage
 Acts as the very first core body item inside the formatting structure:

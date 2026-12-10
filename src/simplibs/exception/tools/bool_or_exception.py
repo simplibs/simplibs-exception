@@ -13,7 +13,7 @@ def bool_or_exception(
     context: str | tuple[str, ...] | list[str] | None = None,
     how_to_fix: str | tuple[str, ...] | list[str] | None = None,
     error_name: str | None = None,
-    exception: Exception | type[Exception] | None = None,
+    exception: Exception | type[Exception] | tuple[Exception | type[Exception], ...] | None = None,
     get_location: bool | int | None = None,
     skip_locations: tuple[str, ...] | str | None = None,
     oneline: bool = False,
@@ -46,14 +46,12 @@ def bool_or_exception(
     if return_bool:
         return False
 
-    # 2. Offset explicit integer locations to account for this helper layer context
-    if isinstance(get_location, int):
-        get_location += 1
-
-    # 3. Lazy-load SimpleException inside the execution block to dismantle package circular dependencies
+    # 2. Lazy-load SimpleException inside the execution block to dismantle package circular dependencies
     from ..core.SimpleException import SimpleException
 
-    # 4. Fire the structured exception down the execution stream
+    # 3. Fire the structured exception down the execution stream. This helper's own frame is part of the
+    # exception machinery and therefore always hidden from the location lookup, so `get_location` is passed
+    # through untouched and means exactly what it means for a direct `raise SimpleException(...)`.
     raise SimpleException(
         message=message,
         value=value,
@@ -113,13 +111,14 @@ IDE autocomplete reflection, strict type-checking, and static analysis visibilit
 
 ## Location Offset Handling (Stack-Frame Continuity)
 
-The entire internal module package space (`simplibs/exception`) is protected by default via the
-framework-wide `_SYSTEM_BLACKLIST`. As a result, standard execution tracking (`get_location=True/None`)
-automatically bypasses this helper frame without manual macro manipulation.
+The entire exception package (`simplibs.exception`) is always hidden from the location lookup via the
+framework-wide `_SYSTEM_BLACKLIST` (a module-name prefix). This helper's own frame is therefore never a
+candidate, for any `get_location` value: `None`/`True` selects the first relevant frame (the caller of the
+helper), `2` the one after that, `False` and `0` mute the location.
 
-However, if a developer passes a specific relative integer offset depth (e.g., `get_location=2`),
-the integer must be incremented by `+1` to shift the reference calibration vector beyond this
-intermediary tool wrapper context, preserving perfect call-site alignment.
+`get_location` is passed through to `SimpleException` **untouched**. Earlier versions added `+1` to explicit
+integers "to skip the helper"; since the helper frame is already hidden, that shifted the location one frame
+too far, and (because `bool` is an `int`) turned `False`/`0` into `1`, silently re-enabling a muted location.
 
 ## Defeating Circular Import Locks
 

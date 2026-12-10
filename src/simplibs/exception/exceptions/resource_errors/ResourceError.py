@@ -11,7 +11,7 @@ class ResourceError(SimpleError):
     More specific resource contexts (not found, already exists, access
     denied) should subclass this rather than being raised directly.
     """
-    pass
+    error_name: str = "RESOURCE_ERROR"
 
 
 _DESIGN_NOTES = """

@@ -18,7 +18,7 @@ def assert_exception_fields(
     problem: str | tuple[str, ...] | None | UnsetType = UNSET,
     context: str | tuple[str, ...] | None | UnsetType = UNSET,
     how_to_fix: str | tuple[str, ...] | None | UnsetType = UNSET,
-    exception: Exception | type[Exception] | None | UnsetType = UNSET,
+    exception: Exception | type[Exception] | tuple[Exception | type[Exception], ...] | None | UnsetType = UNSET,
     get_location: bool | int | UnsetType = UNSET,
     skip_locations: tuple[str, ...] | UnsetType = UNSET,
     oneline: bool | UnsetType = UNSET,
@@ -91,27 +91,31 @@ def assert_exception_fields(
 
     if exception is not UNSET:
         with maybe_subtest(subtests, name=f"{intro}test_exception", verbose=verbose):
-            assert exception == exc.exception, (
-                f"Expected exception to equal {exception!r}, got {exc.exception!r}."
-            )
+            if not (exception == exc.exception):
+                raise AssertionError(
+                    f"Expected exception to equal {exception!r}, got {exc.exception!r}."
+                )
 
     if get_location is not UNSET:
         with maybe_subtest(subtests, name=f"{intro}test_get_location", verbose=verbose):
-            assert get_location == exc.get_location, (
-                f"Expected get_location to equal {get_location!r}, got {exc.get_location!r}."
-            )
+            if not (get_location == exc.get_location):
+                raise AssertionError(
+                    f"Expected get_location to equal {get_location!r}, got {exc.get_location!r}."
+                )
 
     if skip_locations is not UNSET:
         with maybe_subtest(subtests, name=f"{intro}test_skip_locations", verbose=verbose):
             actual = exc.skip_locations
             expected_prefix = skip_locations if isinstance(skip_locations, tuple) else (skip_locations,)
-            assert tuple(actual[:len(expected_prefix)]) == expected_prefix, (
-                f"Expected skip_locations to start with {expected_prefix!r}, got {tuple(actual)!r}."
-            )
+            if not (tuple(actual[:len(expected_prefix)]) == expected_prefix):
+                raise AssertionError(
+                    f"Expected skip_locations to start with {expected_prefix!r}, got {tuple(actual)!r}."
+                )
 
     if oneline is not UNSET:
         with maybe_subtest(subtests, name=f"{intro}test_oneline", verbose=verbose):
-            assert oneline == exc.oneline, f"Expected oneline to equal {oneline!r}, got {exc.oneline!r}."
+            if not (oneline == exc.oneline):
+                raise AssertionError(f"Expected oneline to equal {oneline!r}, got {exc.oneline!r}.")
 
     return exc
 
@@ -145,7 +149,8 @@ During initialization, the framework expands the user‑declared value by mergin
 
 1. the class-level declaration (`skip_locations` or `_skip_locations`),
 2. the global user blacklist (`SimpleExceptionSettings.LOCATION_BLACKLIST`),
-3. the system-protected frames (`SimpleExceptionSettings._SYSTEM_BLACKLIST`).
+3. the system-protected frames (`SimpleExceptionSettings._SYSTEM_BLACKLIST`, plus `_ECOSYSTEM_BLACKLIST` unless
+   `SHOW_INTERNAL_FRAMES` is on). The merged result is de-duplicated, local entries first.
 
 Because the final runtime value is always a **superset** of the class-level declaration,
 strict equality cannot be used for validation.

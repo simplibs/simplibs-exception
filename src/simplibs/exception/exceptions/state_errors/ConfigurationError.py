@@ -8,7 +8,7 @@ class ConfigurationError(StateError):
     Specialization of `StateError` scoped specifically to configuration —
     as opposed to runtime state problems arising from normal object usage.
     """
-    pass
+    error_name: str = "CONFIGURATION_ERROR"
 
 
 _DESIGN_NOTES = """

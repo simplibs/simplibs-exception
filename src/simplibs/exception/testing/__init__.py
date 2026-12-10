@@ -1,3 +1,8 @@
+from .require_pytest import require_pytest
+
+# Must run before any other import below: those modules import pytest at module level.
+require_pytest()
+
 from .assert_exception_class import assert_exception_class
 from .assert_exception_function import assert_exception_function
 

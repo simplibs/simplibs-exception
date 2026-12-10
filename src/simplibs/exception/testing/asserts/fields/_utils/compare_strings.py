@@ -16,6 +16,10 @@ def compare_strings(
     Provides multi-mode textual verification supporting absolute equality passes
     or dynamic substring inclusion lookups across normalized sequence structures.
 
+    An empty expectation (`None`, `""`, an empty tuple) normalizes to `""`, which every text contains and starts
+    with, so it always passes in the default and the `startswith` mode. Only `exact_match=True` can assert that
+    a field is empty. (To skip a field altogether, the callers leave it `UNSET`.)
+
     Args:
         test_value: The expected value or criteria to verify.
         exc_value: The actual value retrieved from the exception object.
@@ -33,22 +37,25 @@ def compare_strings(
 
     # 1. Absolute Equality Mode (Highest Priority)
     if exact_match:
-        assert normalized_test == normalized_exc, (
-            f"Expected {field} to equal {normalized_test!r}, got {normalized_exc!r}."
-        )
+        if not (normalized_test == normalized_exc):
+            raise AssertionError(
+                f"Expected {field} to equal {normalized_test!r}, got {normalized_exc!r}."
+            )
         return
 
     # 2. Prefix Mode (Secondary Priority)
     if startswith:
-        assert normalized_exc.startswith(normalized_test), (
-            f"Expected {field} to start with {normalized_test!r}, got {normalized_exc!r}."
-        )
+        if not normalized_exc.startswith(normalized_test):
+            raise AssertionError(
+                f"Expected {field} to start with {normalized_test!r}, got {normalized_exc!r}."
+            )
         return
 
     # 3. Fuzzy Substring Mode (Default)
-    assert normalized_test in normalized_exc, (
-        f"Expected {field} to contain {normalized_test!r}, got {normalized_exc!r}."
-    )
+    if not (normalized_test in normalized_exc):
+        raise AssertionError(
+            f"Expected {field} to contain {normalized_test!r}, got {normalized_exc!r}."
+        )
 
 
 _DESIGN_NOTES = """

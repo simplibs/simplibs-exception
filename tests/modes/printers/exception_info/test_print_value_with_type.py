@@ -65,25 +65,30 @@ def test_log_mode_untruncated_value():
 def test_log_mode_string_value():
     """Verifies that in Log Mode, string values emit their natural repr quotes seamlessly without duplicate encapsulation."""
     result = print_value_with_type("hello", _log_mode=True)
-    assert result == "value='hello' type=str"
+    assert result == "value=hello type=str"
 
 
-def test_log_mode_truncated_value_is_rewrapped_with_repr():
+def test_log_mode_truncated_value_is_quoted_exactly_once():
     """
-    Architectural Contract: Verifies Log Row Safety. If a payload is truncated, the resulting string 
-    contains free-form spaces. The engine must re-wrap the final string using repr (!r) to ensure 
-    space-delimited log aggregators capture it as a single bounded field.
+    Architectural Contract: Verifies Log Row Safety. A truncated payload contains free-form spaces (the truncation
+    marker), so the value must be double-quoted for logfmt, and quoted exactly once: the raw text of a str is
+    truncated first, then quoted. (Earlier versions wrapped a repr string in a second layer of quotes.)
     """
     long_value = "x" * 50
     result = print_value_with_type(long_value, max_length=10, _log_mode=True)
 
-    assert result.startswith("value=")
-    assert "type=str" in result
-    assert "truncated" in result
-
-    # 50 chars of 'x' + 2 quotes = 52 total repr length.
-    # Slicing at max_length=10 takes: 1 quote + 9 chars of 'x'.
-    # Then re-wrapping with repr turns the outer boundary into double quotes (").
-    assert 'value="\'xxxxxxxxx... [truncated, 42 chars]"' in result
+    assert result == 'value="' + "x" * 10 + '... [truncated, 40 chars]" type=str'
 
 
+def test_log_mode_non_string_values_use_repr_and_are_quoted_when_needed():
+    """Lists and dicts contain spaces, so their repr must be double-quoted; simple values stay bare."""
+    assert print_value_with_type([1, 2], _log_mode=True) == 'value="[1, 2]" type=list'
+    assert print_value_with_type(42, _log_mode=True) == "value=42 type=int"
+    assert print_value_with_type(None, _log_mode=True) == "value=None type=NoneType"
+
+
+def test_log_mode_string_with_quotes_and_newlines_is_escaped():
+    """Quotes and control characters inside the text are escaped, so the token stays one logfmt value."""
+    result = print_value_with_type('say "hi"\nbye', _log_mode=True)
+
+    assert result == 'value="say \\"hi\\"\\nbye" type=str'

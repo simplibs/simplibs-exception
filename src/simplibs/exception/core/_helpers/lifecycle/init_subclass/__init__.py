@@ -1,4 +1,3 @@
-# from ._type_matches import _type_matches
 from .check_children_attributes import check_children_attributes
 
 
@@ -14,5 +13,5 @@ derives a custom subclass from the main exception class.
 | Component                   | Type     | Description                                                                                 |
 | :-------------------------- | :------- | :------------------------------------------------------------------------------------------ |
 | `check_children_attributes` | Function | Validates derived classes to prevent attribute collisions and invalid configurations.       |
-| `_type_matches`             | Function | Internal helper verifying that subclass typing metadata matches the expected blueprint.     |
+| `_type_matches`             | Function | Module-private helper behind `check_children_attributes` (not re-exported by design).       |
 """

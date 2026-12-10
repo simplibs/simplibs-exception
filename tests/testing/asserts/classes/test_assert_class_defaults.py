@@ -65,3 +65,35 @@ def test_class_defaults_fail_if_initialization_mutates_class_constants():
     # The audit must catch that the instance mutated 'error_name' away from 'CRITICAL_FAILURE'
     with pytest.raises(AssertionError):
         assert_class_defaults(spy, BrokenDefaultsMock, verbose=False)
+
+
+
+class ExtendedDefaultsMock(Exception):
+    """The instance value only extends the class default: it contains it without being equal to it."""
+    label = "core"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.label = "core-extended"
+
+
+def test_defaults_are_compared_leniently_unless_exact_match_is_requested():
+    """Like the rest of the toolkit: contained by default, strict equality on request."""
+    spy = SubtestNoOpSpy()
+
+    assert_class_defaults(spy, ExtendedDefaultsMock, verbose=False)
+
+    with pytest.raises(AssertionError):
+        assert_class_defaults(spy, ExtendedDefaultsMock, exact_match=True, verbose=False)
+
+
+def test_a_class_level_tuple_of_exception_types_is_a_checkable_default():
+    """A tuple default without redundant entries is stored unchanged, so the audit passes."""
+    from simplibs.exception import SimpleException
+
+    class LibraryError(SimpleException):
+        exception = (KeyError, ValueError)
+
+    result = assert_class_defaults(SubtestNoOpSpy(), LibraryError, verbose=False)
+
+    assert result.exception == (KeyError, ValueError)

@@ -32,9 +32,8 @@ def compare_values(
         return
 
     # 2. Standard Value Equality Evaluation
-    assert test_value == exc_value, (
-        f"Expected {field} to equal {test_value!r}, got {exc_value!r}."
-    )
+    if not (test_value == exc_value):
+        raise AssertionError(f"Expected {field} to equal {test_value!r}, got {exc_value!r}.")
 
 
 _DESIGN_NOTES = """

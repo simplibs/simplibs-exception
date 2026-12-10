@@ -1,5 +1,6 @@
 # Outers
 from ..dividers import EMPTY_PREFIX
+from ..logfmt import logfmt_value
 
 
 def print_problem(
@@ -25,8 +26,8 @@ def print_problem(
             Example:   Problem:   The database connection timed out after 5 seconds. Please check your network configuration and try again.
 
         Log Mode (_log_mode=True):
-            Structure: problem='<PROBLEM_FLATTENED_WITH_SPACES>'
-            Example:   problem='The database connection timed out after 5 seconds. Please check your network configuration and try again.'
+            Structure: problem=<PROBLEM_FLATTENED_WITH_SPACES>   (double-quoted when it contains spaces or special characters)
+            Example:   problem="The database connection timed out after 5 seconds. Please check your network configuration and try again."
     """
     if not problem:
         return None
@@ -34,14 +35,14 @@ def print_problem(
     # --- FAST PATH: Optimize for primitive flat string inputs ---
     if isinstance(problem, str):
         if _log_mode:
-            return f"problem={problem!r}"
+            return f"problem={logfmt_value(problem)}"
         return prefix + problem
 
     # --- STANDARD PATH: Process multi-line collections (tuple) ---
     # 1. LOG MODE: Flatten all lines into a single string for machine processing
     if _log_mode:
         flat_problem = " ".join(problem)
-        return f"problem={flat_problem!r}"
+        return f"problem={logfmt_value(flat_problem)}"
 
     # 2. ONELINE MODE: Inline all items separated by spaces, ignoring vertical margins
     if _oneline:
@@ -82,8 +83,8 @@ If multiple lines are detected, the function processes the data through the stan
   forming a perfect vertical aligned column block.
 - **Oneline Mode (`_oneline=True`)**: Drops all alignment indentation padding and collapses all 
   tuple text entries into a flat space-separated row, preserving the human prefix tag.
-- **Log Mode (`_log_mode=True`)**: Discards the human prefix, joins lines with spaces, and wraps the 
-  entire outcome inside safe `repr()` quotes using the `!r` formatting token to safeguard machine parsers.
+- **Log Mode (`_log_mode=True`)**: Discards the human prefix, joins lines with spaces and passes the text through
+  `logfmt_value`, so the field is one token for machine parsers.
 
 ## Visual Output Typology
 
@@ -96,7 +97,7 @@ Problem:   This is the first line of the problem statement.
 Problem: This is the first line of the problem statement. This is the second line.
 
 # Log Mode (Machine-readable layout)
-problem='This is the first line of the problem statement. This is the second line.'
+problem="This is the first line of the problem statement. This is the second line."
 
 ```
 

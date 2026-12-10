@@ -43,11 +43,15 @@ def test_reflects_changed_settings_default():
 
 def test_boundary_integer_values_pass_through_successfully():
     """
-    Architectural Edge Case: Verifies that boundary integer constraints (like zero and
-    negative stack offsets) are fully permitted by the type inspector and pass through cleanly.
+    Architectural Edge Case: Verifies that zero (a valid "muted" marker) passes through un-mutated.
     """
-    # Zero is a critical valid frame marker (current context caller execution block)
     assert process_get_location(0) == 0
 
-    # Negative integers must pass un-mutated as well if used for relative stack shifts
-    assert process_get_location(-2) == -2
+
+def test_negative_integers_fall_back_to_the_configured_default():
+    """A negative depth has no meaning for the frame chain: like any other invalid value it falls back to the settings default."""
+    assert process_get_location(-1) == SimpleExceptionSettings.GET_LOCATION
+    assert process_get_location(-2) == SimpleExceptionSettings.GET_LOCATION
+
+    SimpleExceptionSettings.GET_LOCATION = 3
+    assert process_get_location(-1) == 3

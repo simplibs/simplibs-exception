@@ -62,6 +62,13 @@ def test_log_mode_format():
         "function": "my_function",
     }
     result = print_file_path(caller_info, _log_mode=True)
-    assert result == "path='/some/path/my_module.py'"
+    assert result == "path=/some/path/my_module.py"
 
 
+
+
+def test_log_mode_quotes_windows_paths_and_paths_with_spaces():
+    """Backslashes and spaces make a bare value ambiguous, so such paths are double-quoted with escaping."""
+    windows = {"file": "a.py", "path": "G:\\My Project\\a.py", "line": 1, "function": "f"}
+
+    assert print_file_path(windows, _log_mode=True) == 'path="G:\\\\My Project\\\\a.py"'

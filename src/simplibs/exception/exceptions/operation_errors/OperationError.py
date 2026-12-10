@@ -9,7 +9,7 @@ class OperationError(SimpleError):
     as opposed to failing validation up front (`ValidationError`) or failing
     because of preconditions about state (`StateError`).
     """
-    pass
+    error_name: str = "OPERATION_ERROR"
 
 
 _DESIGN_NOTES = """

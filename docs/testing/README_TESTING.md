@@ -1,118 +1,190 @@
-# 📦 `simplibs.exception.testing`
+# 🧪 `exception/testing` — Test your own errors
 
-**Unified Testing Framework for SimpleException**
+**A toolkit that tests your own exceptions.**
 
-The `testing` package provides a comprehensive, modular, and automated infrastructure for validating:
+The `testing` package validates **exceptions** (structure, inheritance, constructors and the public
+interface), **functions** that raise them, **scenarios** with many variations,
+and **whole subsystems** in one matrix. It is the highest layer of the testing of
+`simplibs-exception`, built so that a test says what to expect and carries no repeated boilerplate.
 
-* **Exceptions** (structural integrity, inheritance, constructors, and public APIs).
-* **Callables & Functions** that raise these target exceptions.
-* **Complex Test Scenarios** with exhaustive parameter variations.
-* **Entire Subsystems** simultaneously using automated testing matrices.
-
-This represents the highest abstraction layer of the `SimpleException` testing 
-architecture—engineered to be deterministic, highly readable, easily extensible, 
-CI/CD-ready, and above all, **completely free of duplicate boilerplate code**.
-
----
-
-## ⚙️ Architectural Role of the Package
-
-The `testing` package functions as a **complete, self-contained testing framework** organized into layers:
-
-* **Low-Level Asserts** ➔ Atomic validations acting as the fundamental building blocks.
-* **Orchestrators** ➔ Facade patterns executing sequential multi-phase verification pipelines.
-* **Bulk Test Suite** ➔ Automated matrix-driven test suites to sweep entire components.
-* **Tools** ➔ Unified semantic wrappers and context managers for robust subtest control.
-
----
-
-## 🧭 Package Directory Layout
-
-### `testing (root)`
-
-**Composite Orchestrators for Complete Test Scenarios**
-
-These components unify low-level atomic assertions into seamless, 
-sequential testing pipelines using the **Facade** pattern.
-
-Includes:
-
-* `assert_exception_class` — Runs comprehensive structural and behavioral 
-compliance audits on exception blueprints.
-* `assert_exception_function` — Orchestrates functional logic execution and telemetry checks.
-
-➡️ [README_CLASS](orchestrators/README_CLASS.md)  
-➡️ [README_FUNCTION](orchestrators/README_FUNCTION.md)  
-
----
-
-### `testing/asserts`
-
-**Low-Level Atomic Validation Utilities**
-
-Atomic assertions that serve as the precise execution engines underneath the entire framework.
-
-* **`asserts/classes` — Class Blueprint Validation**
-* `assert_class_inheritance` — Verifies inheritance hierarchies.
-* `assert_class_defaults` — Validates class-level metadata defaults.
-* `assert_class_constructor` — Audits instantiation, keyword propagation, and fallback flows.
-* `assert_class_interface` — Checks public APIs, serialization methods, and dunder behaviors.
+```python
+from simplibs.exception import ParamError, SimpleError
+from simplibs.exception.testing import assert_exception_class, assert_exception_function
 
 
-* **`asserts/functions` — Functional Execution Validation**
-* `assert_function_callable` — Ensures the target object is executable.
-* `assert_function_valid_input` — Runs happy-path trial executions (must complete without raising exceptions).
-* `assert_function_raises` — Intercepts execution failures and validates the raised exception class.
+class QuotaError(SimpleError):
+    error_name = "QUOTA_ERROR"
+    label = "quota"
 
 
-* **`asserts/fields` — Telemetry Attribute Validation**
-* `assert_exception_fields` — Performs detailed compliance sweeps across individual diagnostic properties.
+def parse_age(text):
+    if not text.isdigit():
+        raise ParamError(label="age", value=text, expected="digits only", problem="the text has other characters")
+    return int(text)
 
-➡️ [README_ASSERTS_CLASS](asserts/README_ASSERTS_CLASS.md)  
-➡️ [README_ASSERTS_FUNCTIONS](asserts/README_ASSERTS_FUNCTIONS.md)  
-➡️ [README_ASSERTS_FIELDS](asserts/README_ASSERTS_FIELDS.md)  
 
----
+def test_quota_error(subtests):
+    assert_exception_class(subtests, QuotaError)
 
-### `testing/bulk_test`
 
-**Automated Subsystem Matrix Orchestration**
+def test_parse_age(subtests):
+    assert_exception_function(
+        subtests,
+        parse_age,
+        valid_params=("42",),
+        invalid_params=("4x",),
+        exception_type=ParamError,
+        label="age",
+        expected="digits only",
+    )
 
-The absolute highest testing layer. It enables developers to define 
-complete architectural subsystem sweeps using a single declarative data matrix.
+```
 
-* Automatically detects the structural signature footprint of each registered item.
-* Routes items dynamically to their correct specialized validation engines.
-* Supports both rapid shallow smoke checks and deep architectural audits.
-* Minimizes boilerplate, allowing a single master test case to validate dozens of distinct components.
+```text
+test_example.py::test_quota_error SUBPASSED[test_class_inheritance::test_base_exception_inheritance]
+test_example.py::test_quota_error SUBPASSED[test_class_inheritance::test_simple_exception_data_inheritance]
+test_example.py::test_quota_error SUBPASSED[test_class_defaults::test_error_name]
+test_example.py::test_quota_error SUBPASSED[test_class_defaults::test_label]
+test_example.py::test_quota_error SUBPASSED[test_class_interface::test_str]
+test_example.py::test_quota_error SUBPASSED[test_class_interface::test_repr]
+test_example.py::test_quota_error SUBPASSED[test_class_interface::test_to_dict]
+test_example.py::test_quota_error SUBPASSED[test_class_interface::test_to_debug_dict]
+test_example.py::test_quota_error SUBPASSED[test_class_interface::test_to_json]
+test_example.py::test_quota_error PASSED
+test_example.py::test_parse_age SUBPASSED[test_callable]
+test_example.py::test_parse_age SUBPASSED[test_valid_input]
+test_example.py::test_parse_age SUBPASSED[test_raises_exception]
+test_example.py::test_parse_age SUBPASSED[test_label]
+test_example.py::test_parse_age SUBPASSED[test_expected]
+test_example.py::test_parse_age PASSED
+```
 
-Includes:
+## 📋 Requirements
 
-* `exceptions_bulk_test` — The primary matrix execution engine and router.
-* `FuncCase` — A declarative data container representing an isolated, multi-field test scenario.
+* **pytest 9.0 or newer.** The helpers rely on the `subtests` fixture that is built into pytest 9+
+  (no extra plugin needed).
+* **pytest is an optional extra, not a runtime dependency.** Install it with
+  `pip install "simplibs-exception[testing]"` (or `pip install "pytest>=9.0"`).
+* **Fail-early guard.** Importing `simplibs.exception.testing` without a suitable pytest raises a
+  `DependencyError` that states exactly what to install.
+* **Building on top of this toolkit.** A simplibs library that ships its own `testing` helpers
+  should declare `simplibs-exception[testing]` in its own `testing` extra, so the requirement is
+  stated in one place only.
+* **Failures are explicit.** The helpers raise `AssertionError` themselves instead of using plain
+  `assert` statements, so they keep working under `python -O`.
 
-➡️ [README_BULK_TEST](orchestrators/README_BULK_TEST.md)  
-➡️ [README_FUNC_CASE](tools/README_FUNC_CASE.md)  
+## ⚙️ The layers
+
+* **Atomic asserts** (`asserts/`): the basic validations everything is built from.
+* **Orchestrators**: sequential, multi-phase pipelines behind one entry point (the *Facade*
+  pattern).
+* **Bulk test** (`bulk_test/`): a matrix that sweeps a whole component.
+* **Tools** (`tools/`): the semantic wrappers and context managers that control subtests.
+
 
 ---
 
-### `testing/tools`
+## 🧭 Table of Contents
 
-**Framework-Wide Testing Utilities**
+* [The orchestrators (`testing`)](#the-orchestrators-testing)
+* [`asserts/`](#asserts)
+* [`bulk_test/`](#bulk_test)
+* [`tools/`](#tools)
+* [Errors of this package](#errors-of-this-package)
 
-Helper utilities that simplify subtest boundary controls and guarantee parameter type safety.
-
-Includes:
-
-* `Kwargs` — A semantic type wrapper that explicitly distinguishes packed 
-keyword arguments from standard dictionaries.
-* `maybe_subtest` — A unified context manager to gracefully handle conditional pytest subtest execution.
-
-➡️ [README_KWARGS](tools/README_KWARGS.md)  
-➡️ [README_MAYBE_SUBSET](tools/README_MAYBE_SUBSET.md)  
-
-[▲ Back to Top](#-simplibsexceptiontesting)
+[⬅️ Back to main README](../../README.md#-testing--test-your-own-errors)
 
 ---
 
-[⬅️ Back to README](../../README.md)
+### The orchestrators (`testing`)
+
+**Complete audits in one call.** They join the atomic checks into one fixed pipeline (the *Facade*
+pattern).
+
+* `assert_exception_class`: the structure and the behaviour of an exception class.
+* `assert_exception_function`: a function that raises, from its input to the fields of its
+  exception.
+
+➡️ [README_CLASS](orchestrators/README_CLASS.md)
+
+➡️ [README_FUNCTION](orchestrators/README_FUNCTION.md)
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+
+### `asserts/`
+
+**The atomic checks** that every higher layer is built from.
+
+* `asserts/classes`: `assert_class_inheritance` (the hierarchy), `assert_class_defaults` (the
+  metadata declared on the class), `assert_class_constructor` (the arguments of the constructor),
+  `assert_class_interface` (the public interface and the serializers).
+* `asserts/functions`: `assert_function_callable` (the target can be called),
+  `assert_function_valid_input` (the happy path, which must complete without an exception),
+  `assert_function_raises` (the failing call and the class of its exception).
+* `asserts/fields`: `assert_exception_fields`, the detailed check of any subset of the fields of an
+  exception.
+
+➡️ [README_ASSERTS_CLASS](asserts/README_ASSERTS_CLASS.md)
+
+➡️ [README_ASSERTS_FUNCTIONS](asserts/README_ASSERTS_FUNCTIONS.md)
+
+➡️ [README_ASSERTS_FIELDS](asserts/README_ASSERTS_FIELDS.md)
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+
+### `bulk_test/`
+
+**A whole subsystem from one declarative matrix.** The highest layer.
+
+* It reads the shape of each registered item and sends it to the right auditor.
+* It supports a quick smoke pass and a deep audit.
+* One master test can cover dozens of components.
+
+It consists of `exceptions_bulk_test` (the engine and the router) and `FuncCase` (a container for
+one scenario).
+
+➡️ [README_BULK_TEST](orchestrators/README_BULK_TEST.md)
+
+➡️ [README_FUNC_CASE](tools/README_FUNC_CASE.md)
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+
+### `tools/`
+
+**Small helpers** for the boundary of a subtest and for the type of the arguments.
+
+* `Kwargs`: a semantic wrapper that tells packed keyword arguments from an ordinary dictionary.
+* `maybe_subtest`: a context manager that runs a block in a subtest only when asked to.
+
+➡️ [README_KWARGS](tools/README_KWARGS.md)
+
+➡️ [README_MAYBE_SUBTEST](tools/README_MAYBE_SUBTEST.md)
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+
+### Errors of this package
+
+The checks raise a plain `AssertionError` with a message that names what was expected and what was
+found; they do not use the `assert` statement, so they keep working under `python -O`. Importing
+`simplibs.exception.testing` without pytest 9 raises a `DependencyError` that says what to install.
+
+The wrapper `Kwargs` raises a `ParamError` for a wrong argument (see
+[README_KWARGS](tools/README_KWARGS.md#errors-of-this-package)).
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+[⬅️ Back to main README](../../README.md#-testing--test-your-own-errors)

@@ -30,9 +30,8 @@ def assert_function_callable(
         name=f"{intro}test_callable",
         verbose=verbose,
     ):
-        assert callable(func), (
-            f"Expected a callable, got {type(func).__name__}: {func!r}."
-        )
+        if not callable(func):
+            raise AssertionError(f"Expected a callable, got {type(func).__name__}: {func!r}.")
 
     return func
 

@@ -8,7 +8,7 @@ def assert_class_defaults(
     subtests: Any,
     exc_class: type[Any],
     *,
-    exact_match: bool = True,
+    exact_match: bool = False,
     startswith: bool = False,
     verbose: bool = True,
     intro: str = "",
@@ -22,7 +22,8 @@ def assert_class_defaults(
     Args:
         subtests: The native pytest subtests fixture manager instance.
         exc_class: Exception class to validate.
-        exact_match: Enables strict equality comparison.
+        exact_match: Enables strict equality comparison. By default (False, like everywhere else in the testing
+            toolkit) a class default only has to be contained in the value of the instance.
         startswith: Enables prefix-based validation.
         verbose: Enables pytest subtests.
         intro: Optional prefix added to generated subtest names.

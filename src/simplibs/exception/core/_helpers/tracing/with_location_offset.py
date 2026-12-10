@@ -9,25 +9,25 @@ def with_location_offset(
     offset: int = 1
 ) -> "SimpleExceptionProtocol":
     """
-    Creates a new exception instance with increased get_location depth.
+    Creates a new exception instance whose reported location is `offset` frames further along the stored chain.
 
-    Use this when you're re-raising an exception from a wrapper function
-    and want to skip the wrapper to show the original caller.
+    Use this when a helper raises on behalf of its caller and the report should point to the caller
+    instead of the helper. The frame chain captured when the original exception was created is reused as-is,
+    so the result does not depend on where this function is called from.
     """
-    # 1. Compute new depth safely handling both integer offsets and boolean triggers
-    if isinstance(instance.get_location, bool):
-        # If True (1), adds offset (e.g., 1 + 1 = 2). If False, remains False.
-        new_get_location = (
-            (instance.get_location + offset) if instance.get_location else False
-        )
+    # 1. Make sure the chain exists on the original (it normally does: it is collected during creation)
+    if instance.get_location:
+        _ = instance.caller_info
+
+    # 2. Compute the new depth: a muted location stays muted, otherwise move along the chain (never below 1)
+    if not instance.get_location:
+        new_get_location: int | bool = False
     else:
-        # If it's already a specific integer depth, just advance it forward
-        new_get_location = instance.get_location + offset
+        new_get_location = max(1, int(instance.get_location) + offset)
 
-    # 2. Use the current class type (supports dynamic MRO inheritance automatically)
+    # 3. Use the current class type (supports dynamic MRO inheritance automatically).
+    # The clone is built without a location first (no second stack walk) and re-rendered below.
     cls = type(instance)
-
-    # 3. Create a new instance with the identical payload data but an advanced location target
     new_exc = cls(
         message=instance.message,
         value=instance.value,
@@ -38,12 +38,21 @@ def with_location_offset(
         how_to_fix=instance.how_to_fix,
         error_name=instance.error_name,
         exception=instance.exception,
-        get_location=new_get_location,
+        get_location=False,
         skip_locations=instance.skip_locations,
         oneline=instance.oneline,
     )
+    if not new_get_location:
+        return new_exc
 
-    # 4. Return new instance (the internal core will re-render the message at the new frame depth)
+    # 4. Hand over the original frame chain, advance the depth and re-render the message at the new frame
+    # Imported from the module itself: a package attribute named like its module can end up pointing at the module
+    from ..lifecycle.init_utils.assemble_message import assemble_message
+
+    new_exc.get_location = new_get_location
+    new_exc._location_frames = instance._location_frames
+    new_exc.rendered_message = assemble_message(new_exc, instance.oneline)
+    new_exc.args = (new_exc.rendered_message,)
     return new_exc
 
 
@@ -58,20 +67,26 @@ invoked the library, completely bypassing the internal wrapper function frames.
 
 ## Mechanical Execution Lifecycle
 Instead of modifying the state of an active exception in-place (which would corrupt the message cache 
-and break immutability contracts), the function spawns a completely fresh instance via `type(instance)`. 
-As this new object passes through the standard `__init__` constructor lifecycle, the framework's 
-internal stack scanner is triggered again, successfully capturing the caller metadata at the newly 
-calibrated stack frame depth.
+and break immutability contracts), the function spawns a fresh instance via `type(instance)`. 
+
+The original exception already holds the chain of relevant frames, captured while it was created. The clone
+does **not** walk the stack again. It is built without a location (no second stack walk), receives the
+original chain, gets the advanced `get_location` and has its message re-rendered. Consequences:
+- The result is independent of where `with_location_offset` is called from. A wrapper, a decorator that
+  runs after the helper has already returned, or code far away from the original raise site all give the
+  same answer: "`offset` frames further along the chain captured at creation".
+- `offset=1` means "one relevant frame further out than the current one". For a helper living in user code
+  that is the caller of the helper. For a helper inside a hidden library the helper's own frame is not part
+  of the chain, so the current frame already is the caller and no offset is needed.
 
 ## Defensive Depth Computation Logic
-The input field `get_location` supports a hybrid type interface (`int | bool`). The calculation logic 
-safely prevents type-coercion pitfalls:
-- **Boolean True (Active Default)**: Interpreted as baseline depth `1`. Adding an offset of `1` smoothly 
-  advances the depth state to integer `2`, pushing the frame lookup pass past the intercepting wrapper.
-- **Boolean False (Deactivated)**: If frame location tracing was explicitly disabled on the original 
-  exception, it remains firmly `False`. An offset modification cannot forcefully activate tracing.
-- **Integer Depth**: If the exception is already utilizing a specific fixed frame offset layer, the engine 
-  performs standard arithmetic addition to shift the frame scan window deeper into the runtime stack.
+The input field `get_location` supports a hybrid type interface (`int | bool`):
+- **Boolean True (Active Default)**: Interpreted as baseline depth `1`. Adding an offset of `1` advances the
+  depth to integer `2`.
+- **False / 0 (Deactivated)**: If location tracing was disabled on the original exception, it stays disabled.
+  An offset cannot activate tracing, because the stack that would be needed is long gone.
+- **Integer Depth**: Plain addition. The result is never lower than `1` (a negative offset cannot mute the
+  location by accident), and a depth beyond the end of the chain resolves to the outermost relevant frame.
 
 ## Decoupled Architecture Benefice
 By transitioning this logic from a traditional class Mixin method into a decoupled standalone utility 

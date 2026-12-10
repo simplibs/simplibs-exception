@@ -1,4 +1,5 @@
 import pytest
+from simplibs.exception.core.SimpleException import SimpleException
 from simplibs.exception.tools.raise_location_offset import raise_location_offset
 
 
@@ -46,7 +47,55 @@ def test_plain_exception_preservation():
         fail()
 
     assert str(exc.value) == "raw"
-    assert exc.value.__suppress_context__ is True
+    assert exc.value.__cause__ is None
+    assert exc.value.__suppress_context__ is False
+
+
+def test_plain_exception_keeps_its_explicit_cause():
+    """Regression: `raise e from None` inside the decorator used to wipe the cause of a plain exception."""
+
+    @raise_location_offset()
+    def fail():
+        try:
+            int("abc")
+        except ValueError as original:
+            raise KeyError("lookup failed") from original
+
+    with pytest.raises(KeyError) as info:
+        fail()
+
+    assert isinstance(info.value.__cause__, ValueError)
+
+
+def test_plain_exception_keeps_its_implicit_context():
+    """A plain exception raised inside the helper's own `except` shows its context like undecorated code."""
+
+    @raise_location_offset()
+    def fail():
+        try:
+            int("abc")
+        except ValueError:
+            raise RuntimeError("raised while handling")
+
+    with pytest.raises(RuntimeError) as info:
+        fail()
+
+    assert isinstance(info.value.__context__, ValueError)
+    assert info.value.__suppress_context__ is False
+
+
+def test_plain_exception_is_the_very_same_object():
+    """The decorator never wraps or copies a native exception."""
+    original = ValueError("same")
+
+    @raise_location_offset()
+    def fail():
+        raise original
+
+    with pytest.raises(ValueError) as info:
+        fail()
+
+    assert info.value is original
 
 
 def test_metadata_preservation():
@@ -59,3 +108,79 @@ def test_metadata_preservation():
 
     assert my_func.__name__ == "my_func"
     assert my_func.__doc__ == "Docs."
+
+
+# -----------------------------------------------------------------------------
+# Real location behavior (not mocks): the decorator must point to the call site
+# -----------------------------------------------------------------------------
+
+def test_decorated_user_helper_reports_the_call_site_of_the_helper():
+    """
+    Regression: the decorator used to report one frame too far (the caller's caller). With offset=1 the report
+    must point to the function that called the decorated helper.
+    """
+
+    @raise_location_offset(offset=1)
+    def assert_positive(number):
+        if number <= 0:
+            raise SimpleException(value=number, expected="strictly positive")
+
+    def business_logic():
+        assert_positive(-1)
+
+    def entry():
+        business_logic()
+
+    with pytest.raises(SimpleException) as info:
+        entry()
+
+    assert info.value.caller_info["function"] == "business_logic"
+
+
+def test_decorator_offset_two_points_one_frame_further_out():
+    """offset=2 is the caller of the function that called the decorated helper."""
+
+    @raise_location_offset(offset=2)
+    def assert_positive(number):
+        raise SimpleException(value=number)
+
+    def business_logic():
+        assert_positive(-1)
+
+    def entry():
+        business_logic()
+
+    with pytest.raises(SimpleException) as info:
+        entry()
+
+    assert info.value.caller_info["function"] == "entry"
+
+
+def test_decorator_keeps_the_payload_of_the_original_exception():
+    """Only the location changes; the payload is carried over."""
+
+    @raise_location_offset(offset=1)
+    def failing():
+        raise SimpleException("boom", label="x", value=7)
+
+    with pytest.raises(SimpleException) as info:
+        failing()
+
+    assert (info.value.message, info.value.label, info.value.value) == ("boom", "x", 7)
+
+
+def test_decorator_keeps_the_caught_exception_link():
+    """Regression: `raise ... from None` inside the decorator used to wipe the automatic __cause__."""
+
+    @raise_location_offset(offset=1)
+    def failing():
+        try:
+            int("abc")
+        except ValueError as caught:
+            raise SimpleException("x", exception=caught)
+
+    with pytest.raises(SimpleException) as info:
+        failing()
+
+    assert isinstance(info.value.__cause__, ValueError)
+    assert info.value.__suppress_context__ is True

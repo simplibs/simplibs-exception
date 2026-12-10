@@ -1,118 +1,205 @@
-# 🧪 Custom Presentation Modes
+# 🧪 `exception/modes` — Write your own mode
 
-**Designing Tailor-Made Visual Engines for SimpleException**
+If none of the four built-in modes fits, you write your own. That is useful for a command-line tool
+with its own look, for a logging
+setup with a format of its own, or for a library that formats terminal output. A mode is a class
+with one method to write, `_render`.
 
-If none of the four pre-packaged presentation modes satisfy your requirements, 
-`SimpleException` grants you complete architectural freedom to construct your own custom visual styles. 
-This is particularly useful for integrating with proprietary enterprise CLI tools, 
-specialized logging infrastructures, or third-party terminal formatting libraries.
-
-> 🧭 **Table of Contents:**
-> * [⚙️ Architectural Foundation: ModeBase](#-architectural-foundation-modebase)
-> * [🔑 The SimpleExceptionData Interface](#-the-simpleexceptiondata-interface)
-> * [🖨️ Helper Formatting Printers](#-helper-formatting-printers)
-> * [📏 Formatting Layout Constants](#-formatting-layout-constants)
-> * [📖 Real-World Implementations](#-real-world-implementations)
-
----
-
-## ⚙️ Architectural Foundation: `ModeBase`
-
-The foundation of every presentation mode is the `ModeBase` Abstract Base Class (ABC). 
-It establishes a rigid, clean interface using the **Template Method** design pattern:
-
-* **Abstract Internal Method `_render` (Mandatory Override):** 
-Contains your custom formatting and layout pipeline. 
-It accepts a data container satisfying `SimpleExceptionDataProtocol` 
-and must return the final formatted string (`str`).
-* **Public Method `render` (Never Override):** 
-Serves as the immutable public entry point. 
-* The framework invokes this method automatically during exception processing 
-to handle validation checks before dispatching to your custom SPI.
-
----
-
-## 🔑 The `SimpleExceptionData` Interface
-
-When implementing your custom `_render` method, you have access to the complete, 
-immutable state of the raised exception encapsulated inside the `SimpleExceptionData` container.
-
-### 🔬 Lazy Evaluation & Location Metadata (`caller_info`)
-
-Instead of performing expensive stack trace traversals inside the active exception lifecycle, 
-`SimpleExceptionData` delegates frame detection to a lazy-evaluated property named `caller_info`:
-
-1. **Lazy Execution:** 
-Scanning the execution stack trace occurs **only** when your presentation mode 
-explicitly requests it (by accessing `data.caller_info`). 
-If your mode does not output location metadata, the performance overhead is exactly zero.
-2. **Defensive Caching:** 
-Once resolved, the framework locks the resulting metadata dictionary inside an internal cache. 
-Subsequent access is instantaneous.
-3. **Structured Payload:** 
-The `caller_info` property returns either `None` (if location tracking is disabled or resolution failed) 
-or a structured dictionary (`dict[str, Any]`) containing **four key components**:
-   * **`file`** ➔ The short file name (e.g., `service.py`).
-   * **`path`** ➔ The absolute system path to the source file.
-   * **`line`** ➔ The exact line number (`int`) where the exception was raised.
-   * **`function`** ➔ The name of the function or method that triggered the failure.
+```python
+from simplibs.exception import ModeBase, SimpleExceptionData
+from simplibs.exception.modes.printers import print_intro, print_message
 
 
+class ArrowMode(ModeBase):
+    def _render(self, data):
+        parts = [print_intro(data.error_name, data.label), print_message(data.message)]
+        return " >> ".join(part for part in parts if part)
 
-### 📋 Exception State Attribute Matrix
 
-You can read and format the following public attributes inside your custom `_render` method:
+ARROW = ArrowMode()
+ARROW.render(SimpleExceptionData(error_name="DEMO", message="Boom"))   # -> '⚠️ DEMO >> Message:   Boom'
+```
 
-#### Core Metadata
+Assign the object to `SimpleExceptionSettings.MESSAGE_MODE` to make it the mode of the process. The
+printers and the layout constants are not
+in the names of the root package; they are imported from `simplibs.exception.modes.printers`.
 
-| Attribute                  | Default Value | Description                                                                                       |
-| :------------------------- | :------------ | :------------------------------------------------------------------------------------------------ |
-| `error_name`               | `"ERROR"`     | The primary exception category, typically printed in the header banner.                           |
-| `exception`                | `None`        | Reference to the actual exception class to preserve inheritance checks.                           |
-| `intercepted_exception`     | `None`        | A text representation of a caught underlying exception from a `try-except` block.                 |
+## How to write your own mode
 
-#### Inspected Payload
+* **Override `_render(self, data)`** (mandatory). It gets an object that satisfies
+  `SimpleExceptionDataProtocol` and returns the final `str`.
+* **Never override `render`.** It is the public entry point that the framework calls; it validates
+  the data and then calls your `_render`
+  (the Template Method pattern). Because `_render` is the only abstract method, a class that
+overrides `render` instead cannot be
+  instantiated.
+* **Collect the lines in a list and join them, leaving out the `None`s.** Every printer returns
+  `None` for an empty field, so
+  `"\n".join(line for line in lines if line)` is the whole elasticity of a layout.
 
-| Attribute | Default Value | Description                                                                                                    |
-| :-------- | :------------ | :------------------------------------------------------------------------------------------------------------- |
-| `value`   | `UNSET`       | The active runtime object that failed validation. Safely supports `None` (distinguished via the `UNSET` token). |
+## A note on reading the location
 
-#### Diagnostic Descriptions
+`SimpleExceptionData` finds the call site only when something reads the property `caller_info`:
 
-| Attribute      | Default Value | Description                                                                                              |
-| :------------- | :------------ | :------------------------------------------------------------------------------------------------------- |
-| `label`        | `None`        | Contextual label identifying the inspected payload (e.g., `"user_id"`).                                 |
-| `expected`     | `None`        | Description of the anticipated state or validation threshold.                                           |
-| `problem`      | `None`        | Explanation of what failed. Supports flat `str` or a `tuple[str, ...]` for multi-line details.           |
-| `context`      | `None`        | Supplementary environment metadata (IPs, request IDs, hashes). Supports `str` or `tuple[str, ...]`.     |
-| `message`      | `None`        | Traditional free-text error message. If populated, it can bridge other granular fields.               |
+1. **On demand.** The stack is inspected only when `data.caller_info` is read, normally by the mode
+   while the exception is being constructed.
+   A mode that prints no location costs nothing for it.
+2. **A stored chain.** On the first read the chain of relevant frames (nearest first) is stored, and
+   `get_location` selects one of them. Later reads
+   do not depend on what the stack looks like by then.
+3. **The value.** It is `None` when location tracking is off or no frame could be resolved,
+   otherwise a dictionary with four keys:
+   `file` (the short file name), `path` (the full path), `line` (an `int`) and `function` (the name
+of the function or method).
 
-#### Actionable Remediation
+## A note on empty fields
 
-| Attribute     | Default Value | Description                                                                                             |
-| :------------ | :------------ | :------------------------------------------------------------------------------------------------------ |
-| `how_to_fix`  | `None`        | Actionable steps to mitigate the issue. Automatically formatted as a checklist. Supports `str` or `tuple[str, ...]`. |
-
-[🔼 Back to Top](#-custom-presentation-modes)
+Every printer returns `None` when its input is empty or missing (`None`, an empty string, an empty
+tuple), and `print_value_with_type`
+does so for `UNSET`, which is how a value that was never given is told from the value `None`. A mode
+therefore needs no `if` for a field: it
+puts all the printers in a list and removes the `None`s. The one printer that always returns a line
+is `print_intro`.
 
 ---
 
-## 🖨️ Helper Formatting Printers
+## 🧭 Table of Contents
 
-To streamline custom layout construction, `SimpleException` exposes a rich suite 
-of low-level printing utilities. Their use is optional but highly recommended 
-to maintain layout alignment, auto-wrap long text payloads, and standardize output across your codebase.
+* [`ModeBase`](#modebase)
+* [The attributes of the data](#the-attributes-of-the-data)
+* [`print_intro`](#print_intro)
+* [`print_message`](#print_message)
+* [`print_value_with_type`](#print_value_with_type)
+* [`print_expected`](#print_expected)
+* [`print_problem`](#print_problem)
+* [`print_context`](#print_context)
+* [`print_file_info`](#print_file_info)
+* [`print_file_path`](#print_file_path)
+* [`print_how_to_fix`](#print_how_to_fix)
+* [`print_intercepted_exception`](#print_intercepted_exception)
+* [`logfmt_value`](#logfmt_value)
+* [`DOUBLE_LINE`](#double_line)
+* [`SINGLE_LINE`](#single_line)
+* [`EMPTY_PREFIX`](#empty_prefix)
+* [`DOT_PREFIX`](#dot_prefix)
+* [The built-in modes as examples](#the-built-in-modes-as-examples)
+* [Errors of this package](#errors-of-this-package)
 
-All printers share a consistent, defensive safety contract: **If the target input value is empty, 
-omitted, or equals `UNSET`/`None`, the printer immediately and safely returns `None`.** 
-This allows you to chain multiple printers in a clean list and filter out unpopulated lines dynamically 
-via Python's `" \n".join()` method.
+[⬅️ Back to main README](../../README.md#-modes--how-an-error-looks)
+
+---
+
+### `ModeBase`
+
+The abstract base class of every mode.
+
+**Methods:**
+* `_render(self, data) -> str`: *Abstract.* The layout of your mode.
+* `render(self, data, *, validate=True) -> str`: *Never override.* The entry point. With
+  `validate=True` it checks that `data` has the attributes `message` and `error_name`
+  and then returns `self._render(data)`. The library itself passes `validate=False`, because it
+trusts its own data.
+
+**Raises:**
+* `SimpleExceptionModeError` (`MODE_ERROR`): `validate=True` and `data` does not look like exception
+  data.
+
+**Example usage:**
+```python
+from simplibs.exception import LOG
+
+LOG.render(object())                     # -> raises: the object is not exception data
+LOG.render(object(), validate=False)     # -> raises: the check is off, so the object is read and has no attributes
+```
+
+**Under the hood:**
+```python
+class ModeBase(ABC):
+    @abstractmethod
+    def _render(self, data: "SimpleExceptionDataProtocol") -> str:
+    def render(
+        self,
+        data: "SimpleExceptionDataProtocol",
+        *,
+        validate: bool = True
+    ) -> str:
+        # 1. Optional data structure validation
+        if validate:
+            if not hasattr(data, "message") or not hasattr(data, "error_name"):
+                raise SimpleExceptionModeError(
+                    value=data,
+                    label="data",
+                    expected="an object satisfying SimpleExceptionDataProtocol",
+                    problem="the provided object does not match the expected exception data structure",
+                    how_to_fix=(
+                        "Pass an instance of SimpleExceptionData or any object implementing its protocol.",
+                        "For trusted internal calls, use validate=False to skip this check.",
+                    ),
+                )
+
+        # 2. Delegate the actual layout rendering to the concrete subclass
+        return self._render(data)
+
+    def __repr__(self) -> str:
+        return f"<{self.__class__.__name__} mode>"
+```
+
+💡 `ModeBase` has to be instantiated once (`ARROW = ArrowMode()`): the mode of the settings is an
+object, not a class.
+
+---
+
+### The attributes of the data
+
+The public attributes that `_render` can read from `data`. The data is the state of the exception
+and does not change while you render it.
+
+| Attribute | Default | Description |
+|-----------|---------|-------------|
+| `error_name` | `"ERROR"` | The category of the error, printed in the header. |
+| `exception` | `None` | The standard exception the error also is: a class or a tuple of classes, or the caught instance (`exception=e`), which `print_intercepted_exception` shows. |
+| `value` | `UNSET` | The value that was checked. `UNSET` tells that none was given, so `None` can be a value. |
+| `label` | `None` | The name of what was checked (`"user_id"`). |
+| `expected` | `None` | What was expected. |
+| `message` | `None` | The free-text message. |
+| `problem` | `None` | What failed: a `str`, or a `tuple[str, ...]` for several lines. |
+| `context` | `None` | The surrounding state (an IP, a request id): a `str` or a `tuple[str, ...]`. |
+| `how_to_fix` | `None` | The steps that fix it: a `str` or a `tuple[str, ...]`. |
+| `get_location` | `True` | Whether the location is resolved, and which of the relevant frames is taken. |
+| `skip_locations` | `()` | Extra frame patterns that are skipped when the location is resolved. |
+| `oneline` | `False` | The hint to render this one error with `ONELINE`; the framework acts on it before any mode is called. |
+| `caller_info` | | A property: the cached call site as a dictionary (see above), or `None`. |
+
+[▲ Back to top](#-table-of-contents)
 
 ---
 
 ### `print_intro`
 
-Renders the primary exception identifier, merging the core error name with an optional localized label.
+Renders the header: the error name, followed by an optional label.
+
+**Parameters:**
+* `error_name` (*str*): The name of the error (`VALUE_ERROR`).
+* `label` (*str | None*): What was checked; omitted from the line when empty.
+* `prefix` (*str*, keyword-only, default `⚠️ `): The label in front of the value.
+* `_log_mode` (*bool*, keyword-only, default `False`): Return the logfmt token instead of the text
+  for people.
+
+**Returns:**
+* `str`: `<prefix><error_name>[: <label>]`, or `error=<error_name>[ label=<label>]` in log mode. It
+  is the one printer that always returns a line.
+
+**Example usage:**
+```python
+from simplibs.exception.modes.printers import print_intro
+
+print_intro("VALUE_ERROR", None)   # -> '⚠️ VALUE_ERROR'
+print_intro("VALUE_ERROR", "Invalid email format")   # -> '⚠️ VALUE_ERROR: Invalid email format'
+print_intro("VALUE_ERROR", "Invalid email format", _log_mode=True)   # -> 'error=VALUE_ERROR label="Invalid email format"'
+```
+
+<details>
+<summary>🔍 Under the hood</summary>
 
 ```python
 def print_intro(
@@ -121,57 +208,97 @@ def print_intro(
     *,
     prefix: str = "⚠️ ",
     _log_mode: bool = False
-) -> str
+) -> str:
+    # 1. LOG MODE: Structured key-value formatting for log parsers
+    if _log_mode:
+        if label:
+            return f"error={logfmt_value(error_name)} label={logfmt_value(label)}"
+        return f"error={logfmt_value(error_name)}"
+
+    # 2. STANDARD MODE: Human-readable presentation header with visual emoji prefix
+    if label:
+        return f"{prefix}{error_name}: {label}"
+    return f"{prefix}{error_name}"
 ```
 
-* **Standard Mode:** `<PREFIX><ERROR_NAME>[: <LABEL>]`
+</details>
 
-```text
-⚠️ VALUE_ERROR
-⚠️ VALUE_ERROR: Invalid email format
-```
-
-* **Log Mode (`_log_mode=True`):** `error='<ERROR_NAME>'[ label='<LABEL>']`
-
-```text
-error='VALUE_ERROR'
-error='VALUE_ERROR' label='Invalid email format'
-```
+[▲ Back to top](#-table-of-contents)
 
 ---
-
 ### `print_message`
 
-Outputs the developer-facing custom description string.
+Renders the free-text message that the developer gave.
 
+**Parameters:**
+* `message` (*str | None*): The message.
+* `prefix` (*str*, keyword-only, default `Message:   `): The label in front of the value.
+* `_log_mode` (*bool*, keyword-only, default `False`): Return the logfmt token instead of the text
+  for people.
+
+**Returns:**
+* `str | None`: The line, or `None` when there is nothing to show.
+
+**Example usage:**
+```python
+from simplibs.exception.modes.printers import print_message
+
+print_message("The requested user ID was not found in the database.")   # -> 'Message:   The requested user ID was not found in the database.'
+print_message("The requested user ID was not found in the database.", _log_mode=True)   # -> 'message="The requested user ID was not found in the database."'
+print_message(None)   # -> None
+```
+
+**Under the hood:**
 ```python
 def print_message(
     message: str | None,
     *,
     prefix: str = "Message:   ",
     _log_mode: bool = False
-) -> str | None
+) -> str | None:
+    if not message:
+        return None
+
+    # 1. LOG MODE: Valid logfmt token for log aggregators
+    if _log_mode:
+        return f"message={logfmt_value(message)}"
+
+    # 2. STANDARD MODE: Human-friendly literal message rendering with a fixed prefix margin
+    return prefix + message
 ```
 
-* **Standard Mode:**
-
-```text
-Message:   The requested user ID was not found in the database.
-```
-
-* **Log Mode (`_log_mode=True`):**
-
-```text
-message='The requested user ID was not found in the database.'
-```
+[▲ Back to top](#-table-of-contents)
 
 ---
-
 ### `print_value_with_type`
 
-Displays the active runtime value coupled with its type wrapper. 
-It features an automated truncation engine to prevent long serialized strings 
-or objects from bloating the console.
+Renders the value that was checked, with its type. A long value is cut by a truncation step.
+
+**Parameters:**
+* `value` (*Any*): The value. `UNSET` means that none was given; `None` is a value like any other.
+* `max_length` (*int | None*, default `None`): The length at which the text is cut. `None` takes
+  `SimpleExceptionSettings.VALUE_TRUNCATION_LENGTH`.
+* `prefix` (*str*, keyword-only, default `Got:       `): The label in front of the value.
+* `_log_mode` (*bool*, keyword-only, default `False`): Return the logfmt token instead of the text
+  for people.
+
+**Returns:**
+* `str | None`: The line, or `None` when `value` is `UNSET`. A cut text ends with
+  `... [truncated, N chars]`, where `N` is the number of characters that were cut off.
+
+**Example usage:**
+```python
+from simplibs.exception.modes.printers import print_value_with_type
+
+print_value_with_type(42)   # -> 'Got:       42 (int)'
+print_value_with_type(None)   # -> 'Got:       None (NoneType)'
+print_value_with_type("this is a very long string that will be cut", max_length=20)   # -> "Got:       'this is a very long... [truncated, 25 chars] (str)"
+print_value_with_type([1, 2], _log_mode=True)   # -> 'value="[1, 2]" type=list'
+print_value_with_type("hello", _log_mode=True)   # -> 'value=hello type=str'
+```
+
+<details>
+<summary>🔍 Under the hood</summary>
 
 ```python
 def print_value_with_type(
@@ -180,55 +307,124 @@ def print_value_with_type(
     *,
     prefix: str = "Got:       ",
     _log_mode: bool = False
-) -> str | None
+) -> str | None:
+    # 1. Short-circuit if the value was never supplied
+    if value is UNSET:
+        return None
+
+    # 2. Extract the display text: standard mode shows repr (with quotes); log mode shows the raw text of a str
+    # (the quotes would be a second layer on top of logfmt quoting) and repr for everything else
+    repr_str = value if (_log_mode and isinstance(value, str)) else repr(value)
+
+    # 3. Fallback to global application configuration if local override is omitted
+    if max_length is None:
+        from ....core.SimpleExceptionSettings import SimpleExceptionSettings as S
+        max_length = S.VALUE_TRUNCATION_LENGTH
+
+    # 4. Truncation engine execution
+    is_truncated = len(repr_str) > max_length
+    if is_truncated:
+        truncated_chars = len(repr_str) - max_length
+        repr_str = (
+            repr_str[:max_length] +
+            f"... [truncated, {truncated_chars} chars]"
+        )
+
+    # 5. LOG MODE: Build safe key-value attributes for indexers (quoted exactly once, truncation marker included)
+    if _log_mode:
+        return f"value={logfmt_value(repr_str)} type={type(value).__name__}"
+
+    # 6. STANDARD MODE: Human-focused presentation string containing explicit type markers
+    return f"{prefix}{repr_str} ({type(value).__name__})"
 ```
 
-* **Standard Mode:**
+</details>
 
-```text
-Got:       'short string' (str)
-Got:       'this is a very long string that will be... [truncated, 15 chars]' (str)
-```
+💡 In log mode a `str` is written as its raw text and any other value as its `repr`, so the quotes of
+a string are not quoted a second time.
 
-* **Log Mode (`_log_mode=True`):**
-
-```text
-value='short string' type=str
-value="'this is a very long string that will be... [truncated, 15 chars]'" type=str
-```
+[▲ Back to top](#-table-of-contents)
 
 ---
-
 ### `print_expected`
 
-Renders the boundary conditions or value schemas that the system originally expected.
+Renders what the code expected to get.
 
+**Parameters:**
+* `expected` (*str | None*): The condition or the shape that was expected.
+* `prefix` (*str*, keyword-only, default `Expected:  `): The label in front of the value.
+* `_log_mode` (*bool*, keyword-only, default `False`): Return the logfmt token instead of the text
+  for people.
+
+**Returns:**
+* `str | None`: The line, or `None` when there is nothing to show.
+
+**Example usage:**
+```python
+from simplibs.exception.modes.printers import print_expected
+
+print_expected("a positive integer greater than 0")   # -> 'Expected:  a positive integer greater than 0'
+print_expected("a positive integer greater than 0", _log_mode=True)   # -> 'expected="a positive integer greater than 0"'
+```
+
+**Under the hood:**
 ```python
 def print_expected(
     expected: str | None,
     *,
     prefix: str = "Expected:  ",
     _log_mode: bool = False
-) -> str | None
+) -> str | None:
+    if not expected:
+        return None
+
+    # 1. LOG MODE: Valid logfmt token for centralized logging
+    if _log_mode:
+        return f"expected={logfmt_value(expected)}"
+
+    # 2. STANDARD MODE: Human-friendly literal rendering with a fixed prefix margin
+    return prefix + expected
 ```
 
-* **Standard Mode:**
-
-```text
-Expected:  a positive integer greater than 0
-```
-
-* **Log Mode (`_log_mode=True`):**
-
-```text
-expected='a positive integer greater than 0'
-```
+[▲ Back to top](#-table-of-contents)
 
 ---
-
 ### `print_problem`
 
-Renders detailed explanation statements. Natively handles both primitive strings and multi-line tuples.
+Renders the explanation of what failed. One string or a tuple of lines.
+
+**Parameters:**
+* `problem` (*tuple[str, ...] | str | None*): The explanation.
+* `prefix` (*str*, keyword-only, default `Problem:   `): The label in front of the value.
+* `_log_mode` (*bool*, keyword-only, default `False`): Return the logfmt token instead of the text
+  for people.
+* `_oneline` (*bool*, keyword-only, default `False`): Return the field as one row, without the
+  vertical alignment.
+
+**Returns:**
+* `str | None`: The line, or `None` when there is nothing to show.
+
+**Example usage:**
+```python
+from simplibs.exception.modes.printers import print_problem
+
+print_problem(("The database connection timed out after 5 seconds.", "Please check your network configuration and try again."), _oneline=True)   # -> 'Problem:   The database connection timed out after 5 seconds. Please check your network configuration and try again.'
+print_problem(("The database connection timed out after 5 seconds.", "Please check your network configuration and try again."), _log_mode=True)   # -> 'problem="The database connection timed out after 5 seconds. Please check your network configuration and try again."'
+```
+
+```python
+from simplibs.exception.modes.printers import print_problem
+
+print(print_problem(("The database connection timed out after 5 seconds.", "Please check your network configuration and try again.")))
+```
+
+```text
+Problem:   The database connection timed out after 5 seconds.
+           Please check your network configuration and try again.
+```
+
+<details>
+<summary>🔍 Under the hood</summary>
 
 ```python
 def print_problem(
@@ -236,34 +432,81 @@ def print_problem(
     *,
     prefix: str = "Problem:   ",
     _log_mode: bool = False,
-    _oneline: bool = False
-) -> str | None
+    _oneline: bool = False,
+) -> str | None:
+    if not problem:
+        return None
+
+    # --- FAST PATH: Optimize for primitive flat string inputs ---
+    if isinstance(problem, str):
+        if _log_mode:
+            return f"problem={logfmt_value(problem)}"
+        return prefix + problem
+
+    # --- STANDARD PATH: Process multi-line collections (tuple) ---
+    # 1. LOG MODE: Flatten all lines into a single string for machine processing
+    if _log_mode:
+        flat_problem = " ".join(problem)
+        return f"problem={logfmt_value(flat_problem)}"
+
+    # 2. ONELINE MODE: Inline all items separated by spaces, ignoring vertical margins
+    if _oneline:
+        return prefix + " ".join(problem)
+
+    # 3. STANDARD MODE: Inline first item, align subsequent items via EMPTY_PREFIX
+    first_line = problem[0]
+    remaining_lines = problem[1:]
+
+    if not remaining_lines:
+        return prefix + first_line
+
+    return prefix + first_line + EMPTY_PREFIX + EMPTY_PREFIX.join(remaining_lines)
 ```
 
-* **Standard Mode (Vertical Multi-line):**
+</details>
 
-```text
-Problem:   The database connection timed out after 5 seconds.
-           Please check your network configuration and try again.
-```
+💡 The first line stands next to the label and every further line is indented to the same column
+(`EMPTY_PREFIX`), so the lines of one field form a column.
 
-* **Oneline Mode (`_oneline=True`):**
-
-```text
-Problem:   The database connection timed out after 5 seconds. Please check your network configuration and try again.
-```
-
-* **Log Mode (`_log_mode=True`):**
-
-```text
-problem='The database connection timed out after 5 seconds. Please check your network configuration and try again.'
-```
+[▲ Back to top](#-table-of-contents)
 
 ---
-
 ### `print_context`
 
-Displays environmental context metadata.
+Renders the state around the error (a request id, a record number). One string or a tuple of lines.
+
+**Parameters:**
+* `context` (*tuple[str, ...] | str | None*): The surrounding state.
+* `prefix` (*str*, keyword-only, default `Context:   `): The label in front of the value.
+* `_log_mode` (*bool*, keyword-only, default `False`): Return the logfmt token instead of the text
+  for people.
+* `_oneline` (*bool*, keyword-only, default `False`): Return the field as one row, without the
+  vertical alignment.
+
+**Returns:**
+* `str | None`: The line, or `None` when there is nothing to show.
+
+**Example usage:**
+```python
+from simplibs.exception.modes.printers import print_context
+
+print_context(("Occurred during the batch migration of user profiles.", "Processing record chunk #42 (items 4200-4300)."), _oneline=True)   # -> 'Context:   Occurred during the batch migration of user profiles. Processing record chunk #42 (items 4200-4300).'
+print_context(("Occurred during the batch migration of user profiles.", "Processing record chunk #42 (items 4200-4300)."), _log_mode=True)   # -> 'context="Occurred during the batch migration of user profiles. Processing record chunk #42 (items 4200-4300)."'
+```
+
+```python
+from simplibs.exception.modes.printers import print_context
+
+print(print_context(("Occurred during the batch migration of user profiles.", "Processing record chunk #42 (items 4200-4300).")))
+```
+
+```text
+Context:   Occurred during the batch migration of user profiles.
+           Processing record chunk #42 (items 4200-4300).
+```
+
+<details>
+<summary>🔍 Under the hood</summary>
 
 ```python
 def print_context(
@@ -271,34 +514,68 @@ def print_context(
     *,
     prefix: str = "Context:   ",
     _log_mode: bool = False,
-    _oneline: bool = False
-) -> str | None
+    _oneline: bool = False,
+) -> str | None:
+    if not context:
+        return None
+
+    # --- FAST PATH: Optimize for primitive flat string inputs ---
+    if isinstance(context, str):
+        if _log_mode:
+            return f"context={logfmt_value(context)}"
+        return prefix + context
+
+    # --- STANDARD PATH: Process multi-line collections (tuple) ---
+    # 1. LOG MODE: Flatten all lines into a single string for machine processing
+    if _log_mode:
+        flat_context = " ".join(context)
+        return f"context={logfmt_value(flat_context)}"
+
+    # 2. ONELINE MODE: Inline all items separated by spaces, ignoring vertical margins
+    if _oneline:
+        return prefix + " ".join(context)
+
+    # 3. STANDARD MODE: Inline first item, align subsequent items via EMPTY_PREFIX
+    first_line = context[0]
+    remaining_lines = context[1:]
+
+    if not remaining_lines:
+        return prefix + first_line
+
+    return prefix + first_line + EMPTY_PREFIX + EMPTY_PREFIX.join(remaining_lines)
 ```
 
-* **Standard Mode (Vertical Multi-line):**
+</details>
 
-```text
-Context:   Occurred during the batch migration of user profiles.
-           Processing record chunk #42 (items 4200-4300).
-```
-
-* **Oneline Mode (`_oneline=True`):**
-
-```text
-Context:   Occurred during the batch migration of user profiles. Processing record chunk #42 (items 4200-4300).
-```
-
-* **Log Mode (`_log_mode=True`):**
-
-```text
-context='Occurred during the batch migration of user profiles. Processing record chunk #42 (items 4200-4300).'
-```
+[▲ Back to top](#-table-of-contents)
 
 ---
-
 ### `print_file_info`
 
-Outputs location tracking metadata (file, line number, and function execution hook).
+Renders the short location: the file, the line and the function where the error was raised.
+
+**Parameters:**
+* `caller_info` (*dict | None*): The `caller_info` of the data: the keys `file`, `path`, `line` and
+  `function`.
+* `prefix` (*str*, keyword-only, default `File info: `): The label in front of the value.
+* `_log_mode` (*bool*, keyword-only, default `False`): Return the logfmt token instead of the text
+  for people.
+
+**Returns:**
+* `str | None`: The line, or `None` when there is nothing to show.
+
+**Example usage:**
+```python
+from simplibs.exception.modes.printers import print_file_info
+EXAMPLE_DATA = {"file": "service.py", "path": "/home/user/project/src/auth/service.py", "line": 42, "function": "login_user"}
+
+print_file_info(EXAMPLE_DATA)   # -> 'File info: service.py | line: 42 | function: login_user'
+print_file_info(EXAMPLE_DATA, _log_mode=True)   # -> 'file=service.py line=42 function=login_user'
+print_file_info(None)   # -> None
+```
+
+<details>
+<summary>🔍 Under the hood</summary>
 
 ```python
 def print_file_info(
@@ -306,26 +583,51 @@ def print_file_info(
     *,
     prefix: str = "File info: ",
     _log_mode: bool = False
-) -> str | None
+) -> str | None:
+    if not caller_info:
+        return None
+
+    file = caller_info["file"]
+    line = caller_info["line"]
+    function = caller_info["function"]
+
+    # 1. LOG MODE: Structured, space-separated attributes for logging frameworks
+    if _log_mode:
+        return f"file={logfmt_value(str(file))} line={line} function={logfmt_value(str(function))}"
+
+    # 2. STANDARD MODE: Clean, human-readable layout separated by vertical pipes
+    return f"{prefix}{file} | line: {line} | function: {function}"
 ```
 
-* **Standard Mode:**
+</details>
 
-```text
-File info: src/auth/service.py | line: 42 | function: login_user
-```
-
-* **Log Mode (`_log_mode=True`):**
-
-```text
-file='src/auth/service.py' line=42 function='login_user'
-```
+[▲ Back to top](#-table-of-contents)
 
 ---
-
 ### `print_file_path`
 
-Renders the absolute physical filesystem path of the source file.
+Renders the full path of the file where the error was raised.
+
+**Parameters:**
+* `caller_info` (*dict | None*): The `caller_info` of the data.
+* `prefix` (*str*, keyword-only, default `File path: `): The label in front of the value.
+* `_log_mode` (*bool*, keyword-only, default `False`): Return the logfmt token instead of the text
+  for people.
+
+**Returns:**
+* `str | None`: The line, or `None` when there is nothing to show.
+
+**Example usage:**
+```python
+from simplibs.exception.modes.printers import print_file_path
+EXAMPLE_DATA = {"file": "service.py", "path": "/home/user/project/src/auth/service.py", "line": 42, "function": "login_user"}
+
+print_file_path(EXAMPLE_DATA)   # -> 'File path: /home/user/project/src/auth/service.py'
+print_file_path(EXAMPLE_DATA, _log_mode=True)   # -> 'path=/home/user/project/src/auth/service.py'
+```
+
+<details>
+<summary>🔍 Under the hood</summary>
 
 ```python
 def print_file_path(
@@ -333,38 +635,53 @@ def print_file_path(
     *,
     prefix: str = "File path: ",
     _log_mode: bool = False
-) -> str | None
+) -> str | None:
+    if not caller_info:
+        return None
+
+    path = caller_info["path"]
+
+    # 1. LOG MODE: Valid logfmt token (Windows paths contain backslashes and are therefore quoted)
+    if _log_mode:
+        return f"path={logfmt_value(path)}"
+
+    # 2. STANDARD MODE: Human-friendly literal file path rendering
+    return prefix + path
 ```
 
-* **Standard Mode:**
+</details>
 
-```text
-File path: /home/user/project/src/auth/service.py
-```
-
-* **Log Mode (`_log_mode=True`):**
-
-```text
-path='/home/user/project/src/auth/service.py'
-```
+[▲ Back to top](#-table-of-contents)
 
 ---
-
 ### `print_how_to_fix`
 
-Formats actionable mitigation procedures into an obvious troubleshooting checklist.
+Renders the steps that fix the problem as a checklist.
 
+**Parameters:**
+* `how_to_fix` (*tuple[str, ...] | str | None*): The steps.
+* `prefix` (*str*, keyword-only, default `🔧 How to fix:`): The label in front of the value.
+* `_log_mode` (*bool*, keyword-only, default `False`): Return the logfmt token instead of the text
+  for people.
+* `_oneline` (*bool*, keyword-only, default `False`): Return the field as one row, without the
+  vertical alignment.
+
+**Returns:**
+* `str | None`: The line, or `None` when there is nothing to show.
+
+**Example usage:**
 ```python
-def print_how_to_fix(
-    how_to_fix: tuple[str, ...] | str | None,
-    *,
-    prefix: str = "🔧 How to fix:",
-    _log_mode: bool = False,
-    _oneline: bool = False
-) -> str | None
+from simplibs.exception.modes.printers import print_how_to_fix
+
+print_how_to_fix(("Ensure the input field enforces front-end email format filtering.", "Check the downstream gateway router payload parser encoding schema."), _oneline=True)   # -> '🔧 How to fix: Ensure the input field enforces front-end email format filtering. Check the downstream gateway router payload parser encoding schema.'
+print_how_to_fix(("Ensure the input field enforces front-end email format filtering.", "Check the downstream gateway router payload parser encoding schema."), _log_mode=True)   # -> 'how_to_fix="Ensure the input field enforces front-end email format filtering. Check the downstream gateway router payload parser encoding schema."'
 ```
 
-* **Standard Checklist Mode:**
+```python
+from simplibs.exception.modes.printers import print_how_to_fix
+
+print(print_how_to_fix(("Ensure the input field enforces front-end email format filtering.", "Check the downstream gateway router payload parser encoding schema.")))
+```
 
 ```text
 🔧 How to fix:
@@ -372,23 +689,88 @@ def print_how_to_fix(
      • Check the downstream gateway router payload parser encoding schema.
 ```
 
-* **Oneline Mode (`_oneline=True`):**
+<details>
+<summary>🔍 Under the hood</summary>
 
-```text
-🔧 How to fix: Ensure the input field enforces front-end email format filtering. Check the downstream gateway...
+```python
+def print_how_to_fix(
+    how_to_fix: tuple[str, ...] | str | None,
+    *,
+    prefix: str = "🔧 How to fix:",
+    _log_mode: bool = False,
+    _oneline: bool = False,
+) -> str | None:
+    if not how_to_fix:
+        return None
+
+    # --- FAST PATH: Optimize for primitive flat string inputs ---
+    if isinstance(how_to_fix, str):
+        if _log_mode:
+            return f"how_to_fix={logfmt_value(how_to_fix)}"
+        if _oneline:
+            return prefix + " " + how_to_fix
+        return prefix + DOT_PREFIX + how_to_fix
+
+    # --- STANDARD PATH: Process multi-line collections (tuple) ---
+    # 1. LOG MODE: Flatten all checklist steps into a single machine-safe token
+    if _log_mode:
+        flat_fix = " ".join(how_to_fix)
+        return f"how_to_fix={logfmt_value(flat_fix)}"
+
+    # 2. ONELINE MODE: Inline all items separated by spaces, removing vertical bullets
+    if _oneline:
+        return prefix + " " + " ".join(how_to_fix)
+
+    # 3. STANDARD MODE: Rich vertical bulleted list layout
+    return prefix + DOT_PREFIX + DOT_PREFIX.join(how_to_fix)
 ```
 
-* **Log Mode (`_log_mode=True`):**
+</details>
 
-```text
-how_to_fix='Ensure the input field enforces front-end email format filtering. Check the downstream gateway...'
-```
+💡 Every step, the first included, gets its own bullet (`DOT_PREFIX`). The built-in `ONELINE` and
+`LOG` modes do not call this printer at all.
+
+[▲ Back to top](#-table-of-contents)
 
 ---
-
 ### `print_intercepted_exception`
 
-Exposes caught underlying exceptions extracted from `try-except` blocks.
+Renders the exception that was caught in a `try`/`except` block and passed as `exception=e`.
+
+**Parameters:**
+* `exception` (*Any*): The caught exception. Only an exception instance is rendered; a class, or
+  anything else, gives `None`.
+* `prefix` (*str*, keyword-only, default `Intercepted exception`): The label in front of the value.
+* `_log_mode` (*bool*, keyword-only, default `False`): Return the logfmt token instead of the text
+  for people.
+* `_oneline` (*bool*, keyword-only, default `False`): Return the field as one row, without the
+  vertical alignment.
+
+**Returns:**
+* `str | None`: The line, or `None` when there is nothing to show.
+
+**Example usage:**
+```python
+from simplibs.exception.modes.printers import print_intercepted_exception
+
+print_intercepted_exception(ValueError("Expecting value: line 1 column 1 (char 0)"), _oneline=True)   # -> 'Intercepted exception (ValueError): Expecting value: line 1 column 1 (char 0)'
+print_intercepted_exception(ValueError("Expecting value: line 1 column 1 (char 0)"), _log_mode=True)   # -> 'intercepted_exception=ValueError intercepted_message="Expecting value: line 1 column 1 (char 0)"'
+print_intercepted_exception(ValueError)   # -> None
+```
+
+```python
+from simplibs.exception.modes.printers import print_intercepted_exception
+
+print(print_intercepted_exception(ValueError("Expecting value: line 1 column 1 (char 0)")))
+```
+
+```text
+Intercepted exception (ValueError):
+    Expecting value: line 1 column 1 (char 0)
+```
+
+<details>
+<summary>🔍 Under the hood</summary>
 
 ```python
 def print_intercepted_exception(
@@ -396,97 +778,201 @@ def print_intercepted_exception(
     *,
     prefix: str = "Intercepted exception",
     _log_mode: bool = False,
-    _oneline: bool = False
-) -> str | None
+    _oneline: bool = False,
+) -> str | None:
+    # 1. The attribute can also be a tuple (classes plus one caught instance): pick the caught instance
+    if isinstance(exception, (tuple, list)):
+        exception = next((item for item in exception if isinstance(item, Exception)), None)
+
+    # 2. Type Guard: Only process active, caught instances of an Exception
+    if not exception or not isinstance(exception, Exception):
+        return None
+
+    err_type = exception.__class__.__name__
+    err_msg = str(exception).strip()
+
+    # 3. LOG MODE: Emit the exception class type and, when there is one, its message flattened to a single line
+    # (the root cause is the most useful piece of a log record; logfmt quoting keeps the row intact)
+    if _log_mode:
+        if err_msg:
+            flat_msg = " ".join(err_msg.splitlines())
+            return f"intercepted_exception={logfmt_value(err_type)} intercepted_message={logfmt_value(flat_msg)}"
+        return f"intercepted_exception={logfmt_value(err_type)}"
+
+    # 4. ONELINE MODE: Inline the error type and flatten any multi-line message payloads
+    if _oneline:
+        if err_msg:
+            # Flatten internal newlines inside third-party exception messages safely
+            flat_msg = " ".join(err_msg.splitlines())
+            return f"{prefix} ({err_type}): {flat_msg}"
+        return f"{prefix} ({err_type})"
+
+    # 5. STANDARD MODE: Human-friendly multiline breakdown of the cause
+    if err_msg:
+        return f"{prefix} ({err_type}):\n    {err_msg}"
+    return f"{prefix} ({err_type})"
 ```
 
-* **Standard Mode:**
+</details>
 
-```text
-Intercepted exception (ValueError):
-    Expecting value: line 1 column 1 (char 0)
-```
+💡 A message of several lines is flattened to one line in `_oneline` and log mode.
 
-* **Oneline Mode (`_oneline=True`):**
-
-```text
-Intercepted exception (ValueError): Expecting value: line 1 column 1 (char 0)
-```
-
-* **Log Mode (`_log_mode=True`):**
-
-```text
-intercepted_exception='ValueError'
-```
-
-[🔼 Back to Top](#-custom-presentation-modes)
+[▲ Back to top](#-table-of-contents)
 
 ---
+### `logfmt_value`
 
-## 📏 Formatting Layout Constants
+Turns a text into one valid logfmt token. The helper behind the `_log_mode` of every printer; use it
+when you write a key-value printer of your own.
 
-These typographical constants ensure strict pixel-perfect vertical alignment and uniform segment separation.
+**Parameters:**
+* `text` (*str*): The display text, already flattened and, if needed, truncated.
+
+**Returns:**
+* `str`: The text itself when it is non-empty and has no whitespace, `=`, `"`, backslash or control
+  character; otherwise the text in double quotes with JSON-style escaping (always so for the empty
+  string).
+
+**Example usage:**
+```python
+from simplibs.exception.modes.printers import logfmt_value
+
+logfmt_value("PARAM_ERROR")   # -> 'PARAM_ERROR'
+logfmt_value("Cannot parse age")   # -> '"Cannot parse age"'
+logfmt_value("")   # -> '""'
+f"message={logfmt_value('Cannot parse age')}"   # -> 'message="Cannot parse age"'
+```
+
+**Under the hood:**
+```python
+def logfmt_value(text: str) -> str:
+    if text and not any(char in '="\\' or char.isspace() or not char.isprintable() for char in text):
+        return text
+    return json.dumps(text, ensure_ascii=False)
+```
+
+💡 `repr()` is not a substitute: it uses single quotes, which logfmt parsers do not recognize, so a
+value with a space is split into several wrong tokens.
+
+[▲ Back to top](#-table-of-contents)
 
 ---
 
 ### `DOUBLE_LINE`
 
-Primary layout frame boundary.
+The primary frame line.
 
-* **Value:** `═` * 65
-* **Purpose:** Establishes major layout framing. Placed at the absolute header 
-and footer boundaries of `PRETTY` panels.
+**Type:** `str`
+
+**Value:** `═` repeated 65 times.
+
+**Used for:** the top and the bottom of a `PRETTY` card, and below the header when more fields
+follow it.
+
+**Example usage:**
+```python
+from simplibs.exception.modes.printers import DOUBLE_LINE
+
+DOUBLE_LINE   # -> '═════════════════════════════════════════════════════════════════'
+```
+
+**Under the hood:**
+```python
+DOUBLE_LINE = "═" * 65
+```
+
+[▲ Back to top](#-table-of-contents)
 
 ---
-
 ### `SINGLE_LINE`
 
-Secondary layout divider.
+The secondary divider.
 
-* **Value:** `─` * 65
-* **Purpose:** Logically separates internal data regions 
-(specifically isolation of the `🔧 How to fix:` section).
+**Type:** `str`
+
+**Value:** `─` repeated 65 times.
+
+**Used for:** separating the `🔧 How to fix:` block from the data above it.
+
+**Example usage:**
+```python
+from simplibs.exception.modes.printers import SINGLE_LINE
+
+SINGLE_LINE   # -> '─────────────────────────────────────────────────────────────────'
+```
+
+**Under the hood:**
+```python
+SINGLE_LINE = "─" * 65
+```
+
+[▲ Back to top](#-table-of-contents)
 
 ---
-
 ### `EMPTY_PREFIX`
 
-Multi-line margin alignment.
+The margin of a field that has more lines.
 
-* **Value:** `"\n           "` (Newline followed by 11 padding spaces).
-* **Purpose:** Forces subsequent rows of multi-line fields 
-(e.g., `problem`, `context`) to form a perfectly aligned vertical column underneath 
-their initial header prefixes (matching the 11-character width of labels like `Problem:   `).
+**Type:** `str`
+
+**Value:** a newline followed by 11 spaces.
+
+**Used for:** aligning the further lines of a multi-line field (`problem`, `context`) under the
+first one: 11 is the width of a label such as `Problem:   `.
+
+**Example usage:**
+```python
+from simplibs.exception.modes.printers import EMPTY_PREFIX
+
+EMPTY_PREFIX   # -> '\n           '
+```
+
+**Under the hood:**
+```python
+EMPTY_PREFIX = "\n           "
+```
+
+[▲ Back to top](#-table-of-contents)
 
 ---
-
 ### `DOT_PREFIX`
 
-Checklist bullet layout.
+The bullet of a checklist step.
 
-* **Value:** `"\n     • "` (Newline, 5 padding spaces, and a bullet character).
-* **Purpose:** Builds indented bullet lists specifically beneath the remediation header.
+**Type:** `str`
 
-[🔼 Back to Top](#-custom-presentation-modes)
+**Value:** a newline, 5 spaces and `• `.
+
+**Used for:** the steps beneath the `🔧 How to fix:` header. It is indented a little under the header
+on purpose, so the steps read as one list.
+
+**Example usage:**
+```python
+from simplibs.exception.modes.printers import DOT_PREFIX
+
+DOT_PREFIX   # -> '\n     • '
+```
+
+**Under the hood:**
+```python
+DOT_PREFIX = "\n     • "
+```
+
+[▲ Back to top](#-table-of-contents)
 
 ---
 
-## 📖 Real-World Implementations
+### The built-in modes as examples
 
-The cleanest way to grasp custom presentation engine design is to inspect the codebase 
-of `SimpleException`'s native formats. All four standard modes are written declaratively 
-using the standard helpers.
+The four built-in modes are written with the printers above. The pattern is the same in all of them:
+**collect the formatted segments in a sequence,
+then join the ones that are not `None`**. Their output is shown in [README_MODES](README_MODES.md).
 
-The central pattern is always the same: **collect all formatted line segments in a sequence, 
-then join them with `\n` (or space) while filtering out `None` values.** 
-This single pattern guarantees layout elasticity out of the box.
+#### The `PRETTY` implementation
 
-### 1. The `PRETTY` Implementation (`PrettyMessage`)
-
+**Under the hood:**
 ```python
 class PrettyMessage(ModeBase):
-    """Structured output framed with double lines — the default presentation mode."""
-
     def _render(
         self: "ModeBaseProtocol", data: "SimpleExceptionDataProtocol"
     ) -> str:
@@ -503,6 +989,7 @@ class PrettyMessage(ModeBase):
         )
 
         lines = [
+
             # 1. Primary identification header (⚠️ ERROR_NAME: label)
             DOUBLE_LINE,
             print_intro(data.error_name, data.label),
@@ -533,12 +1020,11 @@ class PrettyMessage(ModeBase):
         return "\n".join(line for line in lines if line)
 ```
 
-### 2. The `SIMPLE` Implementation (`SimpleMessage`)
+#### The `SIMPLE` implementation
 
+**Under the hood:**
 ```python
 class SimpleMessage(ModeBase):
-    """Output without decorative lines — plain text layout."""
-
     def _render(
         self: "ModeBaseProtocol", data: "SimpleExceptionDataProtocol"
     ) -> str:
@@ -566,42 +1052,43 @@ class SimpleMessage(ModeBase):
             print_intercepted_exception(data.exception),
         ]
 
+        # Join only existing segments—empty rows caused by missing data dissolve instantly
         return "\n".join(line for line in lines if line)
 ```
 
-### 3. The `ONELINE` Implementation (`OnelineMessage`)
+#### The `ONELINE` implementation
 
+**Under the hood:**
 ```python
 class OnelineMessage(ModeBase):
-    """Compact single-line output for terminal use and rapid debugging cycles."""
-
     def _render(
         self: "ModeBaseProtocol", data: "SimpleExceptionDataProtocol"
     ) -> str:
         location = data.caller_info
 
-        # Gather all formatted parts using standard human prefixes
+        # Gather all formatted parts. The default prefixes of the printers are padded (`Message:   `) so that the
+        # values of the multi-line modes line up in a column; a single line has no column, so ONELINE uses compact ones.
         parts = [
             print_intro(data.error_name, data.label),
-            print_message(data.message),
-            print_expected(data.expected),
-            print_value_with_type(data.value),
-            print_problem(data.problem, _oneline=True),
-            print_context(data.context, _oneline=True),
+            print_message(data.message, prefix="Message: "),
+            print_expected(data.expected, prefix="Expected: "),
+            print_value_with_type(data.value, prefix="Got: "),
+            print_problem(data.problem, prefix="Problem: ", _oneline=True),
+            print_context(data.context, prefix="Context: ", _oneline=True),
             print_file_info(location),
             print_file_path(location),
+            print_intercepted_exception(data.exception, _oneline=True),
         ]
 
-        # Join only existing segments with the pipe separator
+        # Join only existing segments with the pipe separator and strip trailing whitespace
         return " | ".join(part for part in parts if part).strip()
 ```
 
-### 4. The `LOG` Implementation (`LogMessage`)
+#### The `LOG` implementation
 
+**Under the hood:**
 ```python
 class LogMessage(ModeBase):
-    """Machine-readable key-value output adhering to the logfmt specification."""
-
     def _render(
         self: "ModeBaseProtocol", data: "SimpleExceptionDataProtocol"
     ) -> str:
@@ -611,7 +1098,7 @@ class LogMessage(ModeBase):
             # 1. Primary identification header (error=... or error=... label=...)
             print_intro(data.error_name, data.label, _log_mode=True),
 
-            # 2. Structured core attributes (Printers handle safe !r quoting natively)
+            # 2. Structured core attributes (Printers apply valid logfmt quoting natively)
             print_message(data.message, _log_mode=True),
             print_expected(data.expected, _log_mode=True),
             print_value_with_type(data.value, _log_mode=True),
@@ -621,14 +1108,27 @@ class LogMessage(ModeBase):
             # 3. Location tracing metadata
             print_file_info(location, _log_mode=True),
             print_file_path(location, _log_mode=True),
+
+            # 4. Root cause: the class and the flattened message of a caught exception, when one was passed
+            print_intercepted_exception(data.exception, _log_mode=True),
         ]
 
-        # Join only active tokens into a perfectly flat space-separated stream row
+        # Join only active tokens into a perfectly flat, single-line log stream token row
         return " ".join(part for part in parts if part)
 ```
 
-[🔼 Back to Top](#-custom-presentation-modes)
+---
+
+### Errors of this package
+
+| Error name | Card | Wraps | Raised by | When |
+|------------|------|-------|-----------|------|
+| `MODE_ERROR` | `SimpleExceptionModeError` | | `ModeBase.render` | `validate=True` and the object has no `message` or no `error_name`. |
+
+The printers raise nothing: an empty input gives `None`.
+
+[▲ Back to top](#-table-of-contents)
 
 ---
 
-[⬅️ Back to README](../../README.md)
+[⬅️ Back to main README](../../README.md#-modes--how-an-error-looks)

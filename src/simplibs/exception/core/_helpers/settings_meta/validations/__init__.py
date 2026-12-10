@@ -4,6 +4,7 @@ from .validate_dynamic_cls_cache import validate_dynamic_cls_cache
 from .validate_get_location import validate_get_location
 from .validate_location_blacklist import validate_location_blacklist
 from .validate_message_mode import validate_message_mode
+from .validate_show_internal_frames import validate_show_internal_frames
 from .validate_value_truncation_length import validate_value_truncation_length
 
 
@@ -19,6 +20,7 @@ integrity of the global settings configuration registry against faulty modificat
 | Component                                 | Type     | Description                                                                          |
 | :---------------------------------------- | :------- | :----------------------------------------------------------------------------------- |
 | `validate_message_mode`                   | Function | Validates that the selected rendering mode is supported.                             |
+| `validate_show_internal_frames`           | Function | Validates the on/off switch that reveals frames of other simplibs libraries.         |
 | `validate_value_truncation_length`        | Function | Validates value truncation limits and rejects invalid numeric values.                |
 | `validate_get_location`                   | Function | Validates default caller-location offsets.                                           |
 | `validate_location_blacklist`             | Function | Validates custom location exclusion collections.                                     |

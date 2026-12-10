@@ -39,7 +39,7 @@ _DESIGN_NOTES = """
 ## Purpose
 An internal testing architecture utility implementing a conditional Null-Object
 pattern for context managers. It abstracts the syntactic variance between
-localized multi-stage diagnostic tracing (`pytest-subtests`) and high-speed
+localized multi-stage diagnostic tracing (the `subtests` fixture of pytest 9+) and high-speed
 continuous integration passes, removing defensive conditional logic from the
 testing code surface.
 

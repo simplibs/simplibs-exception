@@ -7,6 +7,225 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.2.0] - 2026-12-10
+
+### 🐛 Fixed
+
+* **Exceptions are hashable again**: `SimpleExceptionData` and the internal error family were plain
+  `@dataclass`es, which generated value-based `__eq__` and set `__hash__` to `None`. Exceptions could not be
+  put into a `set`, used as a `dict` key or passed to `functools.lru_cache`, and two errors with the same payload
+  compared equal. All four dataclasses now use `eq=False` (standard identity equality and hashing).
+* **Shared exceptions no longer all print `ERROR`**: every class of the `exceptions/` tree now ships its own
+  default `error_name` (`PARAM_ERROR`, `NOT_FOUND_ERROR`, ...). See *Changed* for the naming convention.
+* **`Kwargs` raised the wrong kind of error**: a malformed `Kwargs(...)` is a bad parameter, not a settings
+  problem. It now raises `ParamError` instead of `SimpleExceptionSettingsError`.
+* **Testing helpers survive `python -O`**: the 20 plain `assert` statements in the testing package were stripped
+  by `-O`, which silently turned the helpers into no-ops. They now raise `AssertionError` explicitly (same
+  messages, same exception type).
+* **`build_validation_error`** is annotated as returning `ValidationError` (it returned `Exception`).
+
+* **Wrong location when the project lives in a directory called `simplibs/`**: the ecosystem was hidden by
+  looking for `simplibs/` anywhere in the file path, which also swallowed the user's own frames. The report then
+  fell back to the outermost frame (the program entry point). The ecosystem is now hidden by **module name**
+  (`simplibs`, `simplibs.*`), so user code is never hidden by accident. Code run from `exec`, `<string>` or the
+  REPL is visible too (a blanket `"<"` filter used to hide it).
+* **Better fallback**: when every frame is excluded, the *nearest* frame is reported instead of the outermost one.
+* **`@raise_location_offset` reported one frame too far** (the caller's caller instead of the caller of the
+  decorated helper). The location is now picked from the frame chain captured at creation, so the offset helpers
+  no longer depend on where in the stack they are applied. The previous tests used a mock and could not see this.
+* **`bool_or_exception` shifted explicit locations by one frame**: it added `+1` to `get_location` although its own
+  frame is already hidden, so `get_location=1` landed one frame further than the default, and (because `bool`
+  is an `int`) `False`/`0` became `1`, silently re-enabling a muted location. The value is passed through untouched.
+* **`skip_locations` grew with every `with_location_offset` clone** (4 -> 8 -> 12 entries). The merge is
+  idempotent and de-duplicated now.
+* **Patterns with Windows backslashes did not match on Linux/macOS**: `Path.as_posix()` only converts backslashes
+  on Windows. Paths are normalized with a plain `replace("\\", "/")` on every OS.
+* **A negative per-call `get_location`** silently selected an arbitrary (outermost) frame. It is treated like any
+  other invalid per-call value and falls back to the configured default.
+
+* **Wrong location of internal errors**: `SimpleExceptionInternalError` (and its settings/mode variants) never merged
+  the system blacklists, so every internal error reported a line inside the library (`SimpleExceptionData.py:
+  caller_info`). They now point to the code that triggered them (for example the line that assigned an invalid setting).
+* **Unreadable crash for invalid `exception=` values**: strings, numbers or tuples crashed `__new__` with a bare
+  `TypeError` (metaclass conflict) while `__init__` silently ignored them. Both phases now share one normalizer;
+  unusable values are ignored consistently.
+* **Dynamic class had the wrong identity**: tracebacks named it
+  `simplibs.exception.core._helpers.lifecycle.new_method.add_exception_type.ParamError`. It now keeps the
+  `__module__` and `__qualname__` of the real class.
+* **Inheritance-order trap**: `exception=(Exception, ValueError)` raised an MRO `TypeError`. Redundant superclasses
+  are removed during normalization.
+* **Exceptions with injected types could not be pickled**: an error built with `exception=...` has a class created at
+  runtime, which Python cannot find by name, so it failed with `PicklingError`. In `ProcessPoolExecutor`,
+  `multiprocessing`, joblib or Celery the parent received that generic error instead of the real one. The exceptions now
+  define `__reduce__`/`__setstate__`: the real class and the injected types are rebuilt on the other side, the state
+  (fields, text, location, caught exception, `__cause__`) is restored as it was, and types that cannot be found by name
+  are dropped instead of failing the whole error. `copy` and `deepcopy` use the same recipe.
+* **Internal errors came back from `pickle` with a different text**: the default recipe rebuilt them with the rendered
+  text as their first field (`SimpleExceptionInternalError`, `...SettingsError`, `...ModeError`).
+* **`LOG` mode was not valid logfmt**: values were written with Python `repr()` (single quotes), which logfmt parsers do
+  not treat as quoting, so every value containing a space (`message='Cannot parse age'`) was split into bogus tokens;
+  lists (`value=[1, 2]`) had no quotes at all, and a truncated value was wrapped in two layers of quotes. Values are now
+  bare when unambiguous and double-quoted with JSON-style escaping otherwise, quoted exactly once (after truncation).
+  **The output format of `LOG` changed** (`error='PARAM_ERROR'` is now `error=PARAM_ERROR`,
+  `message='x y'` is now `message="x y"`); anything that parses these rows with a real logfmt parser now gets
+  correct fields instead of garbage.
+* **The root cause disappeared from `ONELINE` and `LOG`**: a caught exception passed as `exception=e` was only shown by
+  `PRETTY` and `SIMPLE`. `ONELINE` now appends `Intercepted exception (Type): <message flattened>` and `LOG`
+  adds `intercepted_exception=<Type>` and, when it has one, `intercepted_message=<message>`. `how_to_fix` stays
+  out of both on purpose (static guidance that would repeat in every record). The documentation that contradicted
+  itself on this point (omitted vs. pruned to the class name) was aligned.
+* **`@raise_location_offset` dropped the caught-exception link** (`raise ... from None` also wiped `__cause__`).
+* **`@raise_location_offset` wiped the explicit cause of plain exceptions**: a native exception passing through the
+  decorator was re-raised with `raise e from None`, which erased a `raise ... from other` made inside the decorated
+  function and hid its context. Native exceptions are now re-raised with a bare `raise` (the same object, with its
+  traceback, cause and context untouched; the wrapper shows up in the traceback once instead of twice).
+* **`py.typed` was missing from the wheel**: the marker file existed in the source tree, but without a `package-data`
+  section it was not packaged, so type checkers ignored the installed package. The section and the
+  `Typing :: Typed` classifier are in place now.
+
+### ✨ Added
+
+* **Pickle support** (`simplibs.exception.core._helpers.lifecycle.pickling`: `reduce_exception`, `rebuild_exception`,
+  `restore_exception_state`) with a documented safety net, see `docs/README_EXCEPTION.md`.
+* **`logfmt_value`** (in `simplibs.exception.modes.printers`): the single routine that writes a value as a valid logfmt
+  token; documented for authors of custom log modes.
+* **`exception=` accepts a tuple/list** of classes and one caught instance (`exception=(SimplibsValidationError, e)`),
+  so one error can be caught by several unrelated types at once. This is the basis for **per-library marker
+  classes**: one tiny `class MyLibraryError(Exception): pass` per library instead of a whole parallel tree of
+  exception classes (see `docs/README_EXCEPTION.md`).
+* **A caught instance becomes the `__cause__` automatically** (the effect of `raise ... from e`, plus the new
+  error stays catchable as the original type). An explicit `raise ... from None` at the raise site still wins.
+* **Impossible combinations fail clearly**: builtin exceptions with different C-level layouts
+  (`OSError` + `UnicodeDecodeError`) or a type derived from the raised class raise a `SimpleExceptionInternalError`
+  that names the class and the types.
+* **`SimpleExceptionSettings.SHOW_INTERNAL_FRAMES`** (default `False`): a developer switch for people building
+  simplibs libraries. With `True`, frames of other simplibs libraries are not hidden, so an error raised inside
+  library A points to the line inside A. The exception machinery (`simplibs.exception`) stays hidden either way.
+* **`module:<name>` patterns** in `LOCATION_BLACKLIST` and `skip_locations` (match a module and its sub-modules by
+  name), next to the existing path fragments.
+* **`SimpleExceptionSettings._ECOSYSTEM_BLACKLIST`** (read-only): the layer of the system blacklist that hides the
+  rest of the ecosystem and is skipped by `SHOW_INTERNAL_FRAMES`.
+* **A class-level `exception` default may be a tuple of classes** (`class LibraryParamError(ParamError): exception =
+  (LibraryError, ValueError)`), next to a single class. A library can declare its marker once on a base class instead
+  of passing it at every raise; the tuple is merged with the per-call value like any other. A caught instance is still
+  not accepted as a class-level default (every error of the class would share it).
+
+### 🔄 Changed
+
+* **The class-level `exception` default is merged with the per-call value, not replaced by it.** A subclass that
+  declares `exception = ValueError` stays catchable as `ValueError` when a call adds another type. Code that relied on
+  a per-call value *replacing* the default sees one more base class (it only widens what can be caught).
+* **Stored `exception` attribute:** one value stays as before (class or instance); several values are stored as a
+  tuple. `_dynamic_cls_cache` keys are now `(host class, *types)`.
+* **Location is resolved from a stored frame chain.** The exception collects the chain of relevant frames once, when
+  it is created (previously it already read the stack at creation, but kept a single frame). `get_location` is an
+  index into that chain and `with_location_offset` hands the same chain to its clone (no second stack walk).
+  `extract_caller_info` was replaced by `collect_frames` (internal helper, not part of the public API).
+  The private slot `_cached_caller_info` became `_location_frames`.
+* **`_SYSTEM_BLACKLIST` is now `("<frozen", "module:simplibs.exception")`** and `LOCATION_BLACKLIST` defaults to
+  `()` (it used to repeat the system entries). Anything that assigned `LOCATION_BLACKLIST` explicitly keeps working.
+* **`error_name` convention is `UPPER_SNAKE_CASE`** everywhere. The internal errors changed from
+  `INTERNAL ERROR`, `SETTINGS ERROR`, `MODE ERROR` to `INTERNAL_ERROR`, `SETTINGS_ERROR`, `MODE_ERROR`;
+  documentation examples were aligned. **This is visible in the rendered output** of those errors.
+* **pytest 9+ is the declared requirement of the testing toolkit.** New optional extra `testing`
+  (`pip install "simplibs-exception[testing]"`); the `dev` extra now requires `pytest>=9.0` (the built-in
+  `subtests` fixture is no longer a separate plugin).
+* **Importing `simplibs.exception.testing`** without a suitable pytest raises a clear `DependencyError` with
+  install instructions instead of a bare `ModuleNotFoundError`.
+* **`SimpleExceptionDataProtocol.exception`** is typed `type[Exception] | Exception | tuple[...] | None` (a caught
+  instance and tuples are accepted); the class-level annotation of `SimpleExceptionData.exception` is
+  `type[Exception] | tuple[type[Exception], ...] | None`.
+* **`assert_class_defaults` compares leniently by default** (`exact_match=False`, was `True`), like every other
+  helper of the testing toolkit: a class default only has to be contained in the value of the instance. It can only
+  make an assertion pass that failed before, never the other way round; pass `exact_match=True` for strict equality.
+  `assert_exception_class` is not affected (it passes its own flags).
+* **`ONELINE` labels are single-spaced** (`Message: text | Expected: x | Got: 5 (int)`). The mode used the padded
+  prefixes of the multi-line modes (`Message:   `, `Got:       `), which line values up in a column that a single line
+  does not have, while the docstring of the mode and the documentation always showed one space. The four
+  printers get compact prefixes from `ONELINE`; `PRETTY`, `SIMPLE` and `LOG` are unchanged.
+* **Internal module path:** the folder `modes/printers/hepl_info_multiline` (a typo) is now `help_info_multiline`.
+  It holds `print_how_to_fix` and `print_intercepted_exception`, which are re-exported by `modes.printers` as before;
+  only code that imported from the old path (not documented) has to follow.
+* **`dev` extra** also installs `pytest-cov`; `pyproject.toml` got the coverage settings, `-rs` in `addopts`,
+  `norecursedirs` and the Python 3.14 classifier, as the guide's template has them.
+
+### 🗑️ Removed
+
+* **`SimpleExceptionData.intercepted_exception`**: the field was declared, documented and serialized but never
+  assigned anywhere (the modes read `exception` instead). `to_debug_dict()` still reports the key, now computed
+  from `exception` when it holds a caught instance (`"ClassName: message"`).
+* **`SimpleExceptionSettingsProtocol`**: unused and outdated (it described `DEFAULT_*` names that no longer
+  exist).
+* **Code that could never run**, found while bringing the coverage to 100 %: the `pass` after the docstring of
+  `ModeBase._render`; the `isinstance(str(exc), str)` and `isinstance(repr(exc), str)` checks of
+  `assert_class_interface` (Python itself raises `TypeError` for a `__str__` or `__repr__` that returns anything but a
+  str, so the check could not fail; both steps remain as subtests that prove the call works); and the second type
+  check of `assert_function_raises`, which repeated the hard stop right above it. A passing check of the exception
+  type therefore no longer adds a `test_exception_type` line to the verbose report.
+
+### 📋 Improved
+
+* **Tests**: error-name convention, identity/hashing (data, exception, internal family), the `require_pytest`
+  guard, a scan that forbids plain `assert` in library code, the comparison flags of `assert_exception_class` (friendly
+  substring default, strictness on request), and the
+  explicit-empty-string behavior of the normalizers.
+* **Housekeeping**: remaining Czech comments translated to English, `tests/modes/test_online.py` renamed to
+  `test_oneline.py`, `_type_matches` no longer re-exported by `lifecycle`, and the empty-string behavior of
+  `normalize_string(s)` (explicit blanking of a class default) is documented.
+* **Tests of this round**: `test_collect_frames` no longer assumes that every frame of the stack has a path ending in
+  `.py` (a run started through `runpy`, such as `pytest.exe`, has `<frozen runpy>` frames); the zero-crash branch of
+  `collect_frames`, the class-level tuple default (normalizer, subclass check, catching, pickling), the decorator with
+  plain exceptions and the lenient defaults of `assert_class_defaults` are covered.
+* **Documented**: an empty expectation (`None`, `""`) always passes in the default and `startswith` modes of the
+  field comparison; only `exact_match=True` can assert that a field is empty. The documentation of
+  `@raise_location_offset` shows the real code again, and mentions of the old `pytest-subtests` plugin were removed.
+* **Tests follow the structure of the guide**: every test file carries the name of the file it tests, with the letter
+  case and the leading underscores of the source (`test_SimpleException.py`, `test__type_matches.py`, `test_LOG.py`),
+  and the folders mirror the source folders (`_utils`, `_validations`, `help_info_multiline`). Five tests that belong
+  to no single source file moved to `tests/integration/`. `tests/protocols/` tests the three protocols against the real
+  classes (the fields of the dataclass, the constructor parameters, the signature of `render`), so a contract cannot
+  drift from the class unnoticed.
+* **`test_public_api.py` and `test_architecture.py`** are filled in and current: the 28 public names, the
+  sub-packages and their `__all__`, the origin of every re-exported name, and the architecture rules of the guide
+  (`DEFINITION_FILES` included). The layer check stays off with a reason: `core` and `modes` import each other.
+* **`_DESIGN_NOTES`** for `core/__init__.py` and the three protocols; two test files that had been pasted twice
+  (`test_print_expected.py`, `test_print_how_to_fix.py`) hold each test once.
+* **Documentation brought in line with the code**: the main README follows the structure of the guide (the promise,
+  the philosophy, the four-level Quick Start, one section per folder with a complete table of its names, the table of
+  all errors, the related libraries) and every example in it runs as written, with its results checked; the card
+  that opens it and the `Level` outputs come from a real run (the file line used to read `File: main.py | Line: 42`).
+  The code copies in the helper READMEs are the real code of the sources again (15 had drifted: for example
+  `to_debug_dict`, `@dataclass(eq=False)` of the internal errors, the import in `bool_or_exception`), the sample
+  outputs of the modes show `ERROR` instead of the placeholder `ERROR NAME`, `LOG` is described as `key="value"`,
+  and the broken link to the builder README is fixed. `docs/protocols/README_PROTOCOLS.md` describes the three
+  protocols, and every markdown file is stored with LF line endings and a final newline.
+* **The READMEs of `core/`, `exceptions/` and `tools/` follow the structure of the guide** (a first line naming the
+  folder, a table of contents, one card per element with parameters, returns, raises and an example, the reasons it
+  is built this way, the real code, a practical usage, the errors of the package, and a link back to the main README
+  with an anchor). All their examples run as written and their results are checked. Facts that had drifted were
+  corrected: the runtime hybrid classes carry the name of their real class (`SimpleException_ValueError` was an
+  older wording), `to_dict()` drops only an unset `value` (the other fields that were not given are `None`), the
+  counter in `[truncated, N chars]` is the number of cut-off characters, and the location of a bare
+  `SimpleExceptionData` is not hidden from the frames of the library (that is done by `SimpleException`).
+* **The READMEs of `modes/` and `testing/` follow the structure of the guide** (a first line naming the folder, a table of contents, one card per
+  element, the real code, examples that run, the errors of the package, and a link back to the main README with an anchor). The examples of `testing/` are
+  complete test files that were run under pytest 9, and the console output in them comes from that run (the line `test_exception_type`, which the
+  code no longer produces, is gone). Facts that had drifted were corrected: the example of `exceptions_bulk_test` imported from `_core_logic`, a module that
+  no longer exists, and the examples of the orchestrators stood on internal error classes, so they now use the public `ParamError` and `SimpleError`;
+  `intercepted_exception` was listed as an attribute of the data (it is the field `exception`), `print_value_with_type` was said to return `None` for
+  `None` (only `UNSET` does), and the attribute table of `modes/` now lists `get_location`, `skip_locations` and `oneline`. `README_MAYBE_SUBSET.md` was
+  renamed to `README_MAYBE_SUBTEST.md`, after the function `maybe_subtest`.
+* **The design notes of the printers (`_DESIGN_NOTES`) describe what the code does.** They still described a log format made with `repr()` / `!r`, with the
+  message of a caught exception left out; the log mode writes logfmt tokens made by `logfmt_value` and keeps `intercepted_message`. A second, leftover
+  `_DESIGN_NOTES` block ("Mixin") in `print_value_with_type` was removed, and a docstring example of a truncated value no longer shows a closing quote that the output
+  does not have. Only comments and docstrings changed; the behaviour is the same.
+* **Coverage of lines and branches is 100 %** and enforced (`fail_under = 100`): new tests for an empty frame chain, a
+  failing merge of the skip rules in the internal error, a type that cannot be found again by name when pickling,
+  the failing `str()` smoke checks of `assert_class_constructor`, the failing serializers in `assert_class_interface`
+  and the `oneline` comparison in `assert_exception_fields`.
+
+---
+
 ## [1.1.5] - 2026-11-17
 
 ### 🐛 Fixed

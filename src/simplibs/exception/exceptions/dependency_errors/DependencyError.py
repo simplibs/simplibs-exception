@@ -9,7 +9,7 @@ class DependencyError(SimpleError):
     missing packages, incompatible versions, optional dependencies not
     installed, or a dependent simplibs library not available.
     """
-    pass
+    error_name: str = "DEPENDENCY_ERROR"
 
 
 _DESIGN_NOTES = """

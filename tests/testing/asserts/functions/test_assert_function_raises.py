@@ -21,7 +21,7 @@ def function_that_fails(value):
 
 
 class SubtestNoOpSpy:
-    """Mock spy bypassing the native pytest-subtests overhead during core testing."""
+    """Mock spy bypassing the native subtests overhead during core testing."""
 
     def test(self, name: str):
         return self

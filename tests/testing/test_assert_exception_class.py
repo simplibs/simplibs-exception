@@ -41,7 +41,7 @@ def test_full_pipeline_orchestration_under_deep_check(monkeypatch):
     mock_parents = "mock-expected-parents-sentinel"
 
     # Patch the local references directly inside the target file module scope
-    # Přidán parametr expected_parents do signatury lambdy i do ukládaných kwargs
+    # Added the expected_parents parameter to the lambda signature and to the stored kwargs
     monkeypatch.setattr(
         assert_exception_class_mod, "assert_class_inheritance",
         lambda subtests, exc_class, expected_parents, verbose, intro: tracker.track(
@@ -70,7 +70,7 @@ def test_full_pipeline_orchestration_under_deep_check(monkeypatch):
     # Trigger the orchestrator facade with deep_check active and explicit expected_parents
     result = assert_exception_class(
         subtests_dummy, DummyClass,
-        expected_parents=mock_parents,  # <-- Předáváme testovací sentinel
+        expected_parents=mock_parents,  # <-- Passing the test sentinel
         exact_match=True,
         verbose=True,
         verbose_constructor=False,
@@ -132,3 +132,32 @@ def test_verbosity_cascading_logic_gates(monkeypatch):
     # Scenario C: Master Suppression Gate. Global verbose is False, local verbose_constructor is True -> Constructor MUST receive False
     assert_exception_class(None, DummyClass, verbose=False, verbose_constructor=True)
     assert tracker.calls[-1]["kwargs"]["verbose"] is False
+
+
+def _capture_defaults_flags(monkeypatch, **call_kwargs):
+    """Run the orchestrator with every stage stubbed and return the comparison flags sent to the defaults stage."""
+    captured = {}
+    monkeypatch.setattr(assert_exception_class_mod, "assert_class_inheritance", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        assert_exception_class_mod, "assert_class_defaults",
+        lambda *a, **kw: captured.update(exact_match=kw["exact_match"], startswith=kw["startswith"])
+    )
+    assert_exception_class(None, DummyClass, deep_check=False, **call_kwargs)
+    return captured
+
+
+def test_class_defaults_are_compared_leniently_by_default(monkeypatch):
+    """The friendly default is substring inclusion; strictness must be requested explicitly."""
+    assert _capture_defaults_flags(monkeypatch) == {"exact_match": False, "startswith": False}
+
+
+def test_exact_match_is_forwarded_on_request(monkeypatch):
+    """Callers who want strict equality opt in with exact_match=True."""
+    flags = _capture_defaults_flags(monkeypatch, exact_match=True)
+    assert flags == {"exact_match": True, "startswith": False}
+
+
+def test_startswith_is_forwarded_on_request(monkeypatch):
+    """Callers who want prefix matching opt in with startswith=True."""
+    flags = _capture_defaults_flags(monkeypatch, startswith=True)
+    assert flags == {"exact_match": False, "startswith": True}

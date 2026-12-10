@@ -4,6 +4,7 @@ from simplibs.exception.core._helpers.tracing.with_location_offset import (
 from simplibs.exception.core._helpers.internal_exceptions.SimpleExceptionInternalError import (
     SimpleExceptionInternalError,
 )
+from simplibs.exception.core.SimpleException import SimpleException
 
 
 # NOTE: We deliberately use SimpleExceptionInternalError (not SimpleException)
@@ -94,3 +95,74 @@ def test_preserves_unset_sentinel_boundaries_during_cloning():
     # Assert that the UNSET token was preserved and did not coerce into None or a fallback string
     assert new.value is UNSET
     assert new.label == "defined-label"
+
+
+# -----------------------------------------------------------------------------
+# Real location behavior (the frame chain captured at creation, not mocks)
+# -----------------------------------------------------------------------------
+
+def _raise_site():
+    return SimpleException("boom")
+
+
+def _call_site():
+    return _raise_site()
+
+
+def test_offset_selects_the_next_frame_of_the_chain_captured_at_creation():
+    """The original points to the raise site; one step further points to its caller."""
+    exc = _call_site()
+    assert exc.caller_info["function"] == "_raise_site"
+
+    assert exc.with_location_offset(1).caller_info["function"] == "_call_site"
+
+
+def test_result_does_not_depend_on_where_the_offset_is_applied():
+    """The chain was captured at creation, so applying the offset from a deep, unrelated stack changes nothing."""
+    exc = _call_site()
+
+    def apply_deep(levels):
+        return exc.with_location_offset(1) if levels == 0 else apply_deep(levels - 1)
+
+    assert apply_deep(15).caller_info["function"] == "_call_site"
+
+
+def test_offset_beyond_the_chain_resolves_to_the_outermost_relevant_frame():
+    """Shifting past the end of the chain clamps instead of failing or returning nothing."""
+    exc = _call_site()
+    shifted = exc.with_location_offset(10_000)
+
+    assert shifted.caller_info == exc._location_frames[-1]
+
+
+def test_muted_location_stays_muted():
+    """An offset cannot re-enable a location that was switched off: the stack it would need is gone."""
+    shifted = SimpleException("x", get_location=False).with_location_offset(3)
+
+    assert shifted.get_location is False
+    assert shifted.caller_info is None
+
+
+def test_negative_offset_never_mutes_the_location():
+    """A too-negative offset is clamped to depth 1 instead of producing 0 (which would mute the location)."""
+    shifted = SimpleException("x", get_location=2).with_location_offset(-5)
+
+    assert shifted.get_location == 1
+    assert shifted.caller_info is not None
+
+
+def test_clone_message_is_rendered_for_the_shifted_frame():
+    """The clone's text shows the new location, and its args stay in sync with its rendered message."""
+    shifted = _call_site().with_location_offset(1)
+
+    assert "_call_site" in str(shifted)
+    assert "_raise_site" not in str(shifted)
+    assert shifted.args == (str(shifted),)
+
+
+def test_skip_locations_do_not_grow_across_clones():
+    """Regression: every clone used to append the blacklists again (4 -> 8 -> 12 entries)."""
+    original = SimpleException("x")
+    twice = original.with_location_offset(1).with_location_offset(1)
+
+    assert twice.skip_locations == original.skip_locations

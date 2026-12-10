@@ -8,7 +8,7 @@ class InitializationError(StateError):
     Specialization of `StateError` scoped specifically to setup/bootstrap
     ordering — as opposed to state problems arising after normal use.
     """
-    pass
+    error_name: str = "INITIALIZATION_ERROR"
 
 
 _DESIGN_NOTES = """

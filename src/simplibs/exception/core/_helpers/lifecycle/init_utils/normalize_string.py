@@ -39,6 +39,12 @@ intent at the call site.
 2. In all other cases (e.g., `UNSET`, `None`, wrong types like `int`) — it silently 
    falls back to the class-level default defined on the exception class via reflection.
 
+## Empty strings are deliberate (explicit blanking)
+An explicitly passed `\"\"` is a valid `str`, so it is kept as-is and does **not** trigger the fallback. This is
+the supported way to blank out a class-level default for a single call (e.g. a subclass defines
+`how_to_fix = "..."` and one call site passes `how_to_fix=\"\"`). The printers treat an empty value as absent,
+so nothing is rendered for that field.
+
 ## Typing & Return Value (Why 'Any'?)
 The return type of this function is intentionally annotated as `Any` rather than 
 `str | None`. This is a deliberate design decision to satisfy static analysis 

@@ -2,8 +2,9 @@ from .dividers import DOT_PREFIX, DOUBLE_LINE, EMPTY_PREFIX, SINGLE_LINE
 from .exception_info_multiline import print_context, print_problem
 from .exception_info import print_expected, print_message, print_value_with_type
 from .file_info import print_file_info, print_file_path
-from .hepl_info_multiline import print_how_to_fix, print_intercepted_exception
+from .help_info_multiline import print_how_to_fix, print_intercepted_exception
 from .intro import print_intro
+from .logfmt import logfmt_value
 
 __all__ = [
     # Dividers
@@ -26,6 +27,8 @@ __all__ = [
     "print_intercepted_exception",
     # Intro
     "print_intro",
+    # Logfmt
+    "logfmt_value",
 ]
 
 
@@ -47,4 +50,5 @@ consumption by the higher-level concrete Render Mode Engines.
 | **File Info**   | `print_file_info`, `print_file_path`                  | Source location and filesystem path formatting.          |
 | **Help Info**   | `print_how_to_fix`, `print_intercepted_exception`     | User guidance and chained exception rendering.           |
 | **Intro**       | `print_intro`                                         | Leading exception header generation.                     |
+| **Logfmt**      | `logfmt_value`                                        | Valid logfmt value quoting shared by the `_log_mode` branches. |
 """

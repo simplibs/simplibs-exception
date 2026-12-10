@@ -28,7 +28,7 @@ def test_log_mode_format():
     Verifies Log Mode behavior: the output must be formatted as a single key-value token,
     utilizing strict repr encapsulation (!r) for safe space-delimited text log parsing.
     """
-    assert print_message("hello world", _log_mode=True) == "message='hello world'"
+    assert print_message("hello world", _log_mode=True) == 'message="hello world"'
 
 
 def test_log_mode_safely_sanitizes_complex_and_hazardous_messages():

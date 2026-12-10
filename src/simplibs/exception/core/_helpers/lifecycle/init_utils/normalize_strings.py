@@ -48,12 +48,18 @@ either a clean flat `str` (for single lines) or a frozen `tuple[str, ...]` (for 
 4. **Fallback Chain**: If the input is empty, invalid, `None`, or `UNSET`, the engine falls back 
    to the static class-level property default registered on `instance.__class__`.
 
+## Empty values: string vs. collection
+A bare empty string is a valid `str` and is returned as-is, which lets a single call blank out a class-level
+default (the printers treat it as absent). A collection is different: it is sanitized first, and when nothing
+usable remains (`[]`, `()`, `[""]`, whitespace-only items) the class-level default applies. To blank a default
+for one call, pass an empty string, not an empty collection.
+
 ## Performance Metrics and Memory Footprint
 By mapping single-line text inputs to primitive `str` types instead of forcing object wrappers, 
 the architecture harvests significant advantages:
 - **Zero Object Allocation Overhead**: Eliminates thousands of short-lived tuple allocation 
   and garbage collection cycles during massive validation operations.
-- **Fast-Path Layout Triggers**: Downstream rendering tiskárny (`print_problem`, etc.) can query 
+- **Fast-Path Layout Triggers**: Downstream rendering printers (`print_problem`, etc.) can query 
   `isinstance(payload, str)` to fire ultra-fast string additions, completely bypassing loops, 
   slicing operations, or vertical margin padding computations.
 

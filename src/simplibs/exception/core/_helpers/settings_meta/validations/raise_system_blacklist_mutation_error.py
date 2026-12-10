@@ -10,7 +10,7 @@ def raise_system_blacklist_mutation_error(
     raise SimpleExceptionSettingsError(
         value=value,
         label="SimpleExceptionSettings",
-        problem="The protected '_SYSTEM_BLACKLIST' attribute is strict read-only metadata.",
+        problem="The protected system blacklists ('_SYSTEM_BLACKLIST', '_ECOSYSTEM_BLACKLIST') are strict read-only metadata.",
         how_to_fix=(
             "Do not attempt to alter the core framework system-level blacklist.",
             "To skip your custom repository paths or wrapper files, append them to: "
@@ -24,7 +24,7 @@ _DESIGN_NOTES = """
 
 ## Purpose
 A specialized architectural execution stopper (Error Raiser) that triggers whenever a write operation 
-targets the immutable system telemetry layout boundary (`_SYSTEM_BLACKLIST`).
+targets one of the immutable system telemetry layout boundaries (`_SYSTEM_BLACKLIST`, `_ECOSYSTEM_BLACKLIST`).
 
 ## Design Pattern
 By decoupling the text composition matrix from `SettingsMeta.__setattr__`, we keep the meta dispatcher 

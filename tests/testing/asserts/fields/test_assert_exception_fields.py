@@ -108,3 +108,15 @@ def test_skip_locations_prefix_and_string_normalization():
     # 2. Wrong prefix must fail
     with pytest.raises(AssertionError):
         assert_exception_fields(spy, exc, skip_locations="other.package")
+
+
+
+def test_oneline_flag_is_compared_by_equality():
+    """The single-line flag is a plain value: the same passes, the opposite fails with a clear message."""
+    spy = SubtestNoOpSpy()
+    exc = DummyExceptionDouble()
+
+    assert_exception_fields(spy, exc, oneline=False, verbose=False)
+
+    with pytest.raises(AssertionError, match="Expected oneline to equal True"):
+        assert_exception_fields(spy, exc, oneline=True, verbose=False)

@@ -3,7 +3,7 @@ from typing import Any, TYPE_CHECKING
 from dataclasses import dataclass
 from simplibs.sentinels import UNSET, UnsetType
 # Inners
-from ._helpers.tracing import extract_caller_info
+from ._helpers.tracing import collect_frames
 from ._helpers.serializations import to_dict as _to_dict
 from ._helpers.serializations import to_debug_dict as _to_debug_dict
 # Annotations
@@ -11,14 +11,18 @@ if TYPE_CHECKING:
     from ..protocols import SimpleExceptionDataProtocol
 
 
-@dataclass
+# eq=False keeps the identity-based __eq__/__hash__ that every exception is expected to have.
+# The default eq=True would generate value-based equality and set __hash__ to None, which makes
+# exceptions unusable as set members, dict keys or lru_cache arguments.
+@dataclass(eq=False)
 class SimpleExceptionData:
     """Pure state data class defining the attributes, boundaries, and defaults of SimpleException."""
 
     # --- Core exception info ---
     error_name: str = "ERROR"
-    exception: type[Exception] | None = None
-    intercepted_exception: str | None = None
+    # The class-level default: one exception class or a tuple of classes. The attribute of an instance can also
+    # hold a caught instance (`exception=e`); see `normalize_exception`.
+    exception: type[Exception] | tuple[type[Exception], ...] | None = None
 
     # --- Info about the inspected value ---
     # The sentinel MUST remain here because the value can literally be anything (including None)
@@ -37,7 +41,7 @@ class SimpleExceptionData:
     # --- Location info ---
     get_location: int | bool = True
     skip_locations: tuple[str, ...] = ()
-    _cached_caller_info: dict[str, Any] | None | UnsetType = UNSET
+    _location_frames: tuple[dict[str, Any], ...] | UnsetType = UNSET
 
     # --- Single-line output ---
     oneline: bool = False
@@ -49,31 +53,36 @@ class SimpleExceptionData:
     @property
     def caller_info(self) -> dict[str, Any] | None:
         """
-        Lazily-computed and cached filesystem call site metadata footprint.
+        Filesystem call site metadata of the frame selected by `get_location`.
 
         Returns:
             Dictionary containing structured keys: file, path, line, function.
-            Returns None if location reporting is disabled or the execution frame is missing.
+            Returns None if location reporting is disabled or no frame could be resolved.
 
         Caching Strategy:
-            Evaluates exactly once. The outcome is locked inside _cached_caller_info.
-            Subsequent access pulls from the state cache instantly with zero overhead.
+            The chain of relevant frames is collected exactly once (for an exception: while it is being
+            created) and stored in _location_frames. `get_location` then simply indexes into that chain,
+            so the chosen frame never depends on the stack of whoever reads the property later. A value
+            beyond the end of the chain resolves to the outermost relevant frame.
         """
         # 1. Immediately short-circuit if the consumer explicitly muted tracking
         if not self.get_location:
             return None
 
-        # 2. Execute heavy stack introspection only if the cache has never been filled
-        if self._cached_caller_info is UNSET:
-            # get_location acts as expected_frames (1 = immediate user boundary frame)
-            self._cached_caller_info = extract_caller_info(
-                expected_frames=int(self.get_location),
+        # 2. Collect the frame chain only if it has never been collected
+        if self._location_frames is UNSET:
+            self._location_frames = collect_frames(
                 excluded_patterns=self.skip_locations,
+                depth=int(self.get_location),
             )
 
-        # 3. Return the structurally validated cache layer dict or None footprint
+        # 3. Pick the requested frame (1 = nearest relevant frame), clamped to the chain
         # noinspection PyTypeChecker
-        return self._cached_caller_info
+        frames: tuple[dict[str, Any], ...] = self._location_frames
+        if not frames:
+            return None
+        index = max(1, min(int(self.get_location), len(frames))) - 1
+        return dict(frames[index])
 
     # -------------------------------------------------------------------------
     # Serializers
@@ -103,13 +112,22 @@ It completely isolates error data parameters from text formatting, layout engine
 
 ## Location Awareness & Clean Delegations
 Rather than spreading frame extraction mixins throughout the library, `SimpleExceptionData` 
-encapsulates call-site tracing inside a lazy `@property def caller_info`:
-1. **Lazy Evaluation Pipeline**: Stack tracing is a computationally intensive action. The internal cache 
-   (`_cached_caller_info`) remains `UNSET` until a renderer explicitly requests location data.
-2. **Defensive Caching**: If the stack scanner fails or yields no frames, `None` is explicitly cached 
-   as a valid state. This prevents subsequent resource leaks or repeated redundant stack iterations.
-3. **Standalone Extraction**: The property orchestrates state and cache, but delegates raw frame inspection 
-   directly to the decoupled `extract_caller_info()` utility function.
+encapsulates call-site tracing inside a `@property def caller_info`:
+1. **On-Demand Evaluation**: Stack tracing is a computationally intensive action. The internal slot 
+   (`_location_frames`) remains `UNSET` until somebody reads `caller_info`. For a `SimpleException` that is the
+   active mode while the message is rendered, i.e. during construction, so the stack is inspected exactly
+   once, when the exception is created.
+2. **Stored Frame Chain**: The first read stores the whole chain of relevant frames (nearest first). 
+   `get_location` is then just an index into that chain, so the chosen frame never depends on the stack of 
+   whoever reads the property later, and `with_location_offset` can pick another frame without a second scan.
+3. **Standalone Extraction**: The property orchestrates state and picks the frame, but delegates raw frame
+   inspection to the decoupled `collect_frames()` utility function.
+
+## Identity Semantics
+The dataclass is declared with `eq=False`. Exceptions are identity objects: two raised errors are
+never "the same error" just because their payloads match. Value-based equality would also drop
+`__hash__` (making exceptions unhashable) and would drag the stored location chain into every comparison.
+With `eq=False`, `SimpleException` keeps the standard `BaseException` identity equality and hashing.
 
 ## Naming Conventions
 - **Public Attributes (No Underscore Prefix)**: Diagnostic payload data fields intended for end-user view, 
@@ -123,8 +141,7 @@ encapsulates call-site tracing inside a lazy `@property def caller_info`:
 | Attribute               | Default   | Description                                                           |
 |-------------------------|-----------|-----------------------------------------------------------------------|
 | `error_name`            | `"ERROR"` | High-level string category tag emitted in the visual header banner    |
-| `exception`             | `None`    | Raw exception class wrapper used for structural dynamic MRO injection |
-| `intercepted_exception` | `None`    | Textual identifier snapshot representing an underlying caught failure  |
+| `exception`             | `None`    | Exception class used for dynamic MRO injection; at runtime it may also hold a caught exception instance (its class is injected and its message is rendered as the `Intercepted exception` block) |
 
 ### Inspected Payload Value
 | Attribute | Default | Description                                                                         |
@@ -150,7 +167,7 @@ encapsulates call-site tracing inside a lazy `@property def caller_info`:
 |-----------------------|---------|------------------------------------------------------------------------------------|
 | `get_location`        | `True`  | Activation flag or custom depth offset integer guiding the stack frame lookup loop|
 | `skip_locations`      | `()`    | Filepath patterns or framework modules to filter out during execution traceback scanning|
-| `_cached_caller_info` | `UNSET` | Low-level storage slot backing the lazy location metadata evaluation lifecycle     |
+| `_location_frames`    | `UNSET` | Low-level slot holding the chain of relevant frames (nearest first) behind `caller_info` |
 
 ### Layout Overrides
 | Attribute | Default | Description                                                                    |

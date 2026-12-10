@@ -1,4 +1,4 @@
-from .extract_caller_info import extract_caller_info
+from .collect_frames import collect_frames
 from .with_location_offset import with_location_offset
 
 
@@ -13,6 +13,6 @@ and return caller-site filepath locations and line indicators while skipping act
 
 | Component               | Type     | Description                                                                         |
 | :---------------------- | :------- | :---------------------------------------------------------------------------------- |
-| `extract_caller_info`   | Function | Resolves caller information by traversing stack frames and applying skip rules.     |
-| `with_location_offset`  | Function | Adjusts the internally resolved caller location by applying an offset.              |
+| `collect_frames`        | Function | Collects the chain of relevant stack frames (nearest first), applying skip rules.   |
+| `with_location_offset`  | Function | Shifts the chosen location further along the stored frame chain (spawns a clone).   |
 """

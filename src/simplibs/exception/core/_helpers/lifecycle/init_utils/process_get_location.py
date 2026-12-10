@@ -14,9 +14,9 @@ def process_get_location(
         value: The provided value of the get_location parameter.
 
     Returns:
-        int or bool — from the provided value, or S.GET_LOCATION.
+        int or bool — the provided value, or S.GET_LOCATION when it is not a bool or a non-negative int.
     """
-    if isinstance(value, (int, bool)):
+    if isinstance(value, (int, bool)) and value >= 0:
         return value
     return S.GET_LOCATION
 
@@ -29,8 +29,11 @@ Processes the `get_location` parameter, which controls how deep in the call
 stack to search for a relevant frame when reporting the exception location.
 
 ## Logic
-If the provided value is an `int` or `bool`, it is used directly.
-Otherwise (including `UNSET`), `S.GET_LOCATION` from settings is used.
+If the provided value is a `bool` or a non-negative `int`, it is used directly.
+Otherwise (including `UNSET`, `None`, strings and negative numbers), `S.GET_LOCATION` from settings is used.
+A negative depth has no meaning for the frame chain; the settings validator already rejects it, and a
+per-call value is treated like every other invalid per-call value: it falls back to the configured default
+instead of silently selecting an arbitrary frame.
 
 ## Why settings and not a class-level default
 Unlike other parameters (e.g. `error_name`), `get_location` has no meaningful

@@ -41,6 +41,24 @@ class BrokenTypeInterfaceMock(CompliantInterfaceMock):
         return 12345  # Malfunction: Should return a dictionary
 
 
+class BrokenDebugDictInterfaceMock(CompliantInterfaceMock):
+    """Broken API: `to_debug_dict` returns a list instead of a dictionary."""
+    def to_debug_dict(self) -> Any:
+        return ["not", "a", "dict"]
+
+
+class BrokenJsonInterfaceMock(CompliantInterfaceMock):
+    """Broken API: `to_json` returns bytes instead of a str."""
+    def to_json(self) -> Any:
+        return b'{"error_name": "MOCK"}'
+
+
+class RaisingStrInterfaceMock(CompliantInterfaceMock):
+    """Broken API: `str()` blows up."""
+    def __str__(self) -> str:
+        raise RuntimeError("str() failed")
+
+
 class SubtestNoOpSpy:
     """Zero-overhead dummy tracking stub satisfying subtests contract parameters."""
     def test(self, name: str):
@@ -82,3 +100,20 @@ def test_interface_fails_if_method_returns_invalid_type():
     # Must raise AssertionError when step 3 discovers that to_dict did not return a dict instance
     with pytest.raises(AssertionError):
         assert_class_interface(spy, BrokenTypeInterfaceMock, verbose=False)
+
+
+
+def test_interface_fails_if_to_debug_dict_does_not_return_a_dict():
+    with pytest.raises(AssertionError, match="to_debug_dict"):
+        assert_class_interface(SubtestNoOpSpy(), BrokenDebugDictInterfaceMock, verbose=False)
+
+
+def test_interface_fails_if_to_json_does_not_return_a_str():
+    with pytest.raises(AssertionError, match="to_json"):
+        assert_class_interface(SubtestNoOpSpy(), BrokenJsonInterfaceMock, verbose=False)
+
+
+def test_interface_surfaces_a_str_that_raises():
+    """The `str()` step proves that the call works: an error inside it is not swallowed."""
+    with pytest.raises(RuntimeError, match="str\\(\\) failed"):
+        assert_class_interface(SubtestNoOpSpy(), RaisingStrInterfaceMock, verbose=False)

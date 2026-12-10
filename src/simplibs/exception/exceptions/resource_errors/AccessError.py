@@ -8,7 +8,7 @@ class AccessError(ResourceError):
     Specialization of `ResourceError` for permission/lock failures — as
     opposed to the resource simply not existing (`NotFoundError`).
     """
-    pass
+    error_name: str = "ACCESS_ERROR"
 
 
 _DESIGN_NOTES = """

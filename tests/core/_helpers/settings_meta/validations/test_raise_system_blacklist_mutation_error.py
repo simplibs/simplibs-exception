@@ -25,7 +25,7 @@ def test_raise_system_blacklist_mutation_error(subtests):
         exception_type=SimpleExceptionSettingsError,
         value="bad-value",
         label="SimpleExceptionSettings",
-        problem="The protected '_SYSTEM_BLACKLIST' attribute is strict read-only metadata.",
+        problem="The protected system blacklists ('_SYSTEM_BLACKLIST', '_ECOSYSTEM_BLACKLIST') are strict read-only metadata.",
         how_to_fix=(
             "Do not attempt to alter the core framework system-level blacklist.",
             "To skip your custom repository paths or wrapper files, append them to: "

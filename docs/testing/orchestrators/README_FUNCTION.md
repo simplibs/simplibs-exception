@@ -1,161 +1,86 @@
-# ✨ `assert_exception_function`
+# 🧩 `exception/testing` — `assert_exception_function`
 
-**Comprehensive Functional Logic Audit**
+**Audit a function that raises, in one call.**
 
-`assert_exception_function` is the primary orchestrator implementing 
-the **Facade** pattern within the `SimpleException` functional testing infrastructure. 
-It unifies individual behavioral checks across both valid and invalid inputs into a single, 
-predictable, sequential verification pipeline.
+`assert_exception_function` is the main orchestrator for functions. It unifies the checks of the
+valid and of the invalid input into one fixed pipeline (the *Facade* pattern).
 
-## 💡 Table of Contents:
-> * [⚙️ Architectural Principles](#-architectural-principles)
-> * [🧭 Pipeline Execution Flow](#-pipeline-execution-flow)
-> * [🔍 Quick Usage Examples](#-quick-usage-examples)
-> * [🛠️ Configuration & Parameters](#-configuration--parameters)
-> * [🔄 Audit Pipeline (4 Phases)](#-audit-pipeline-4-phases)
->   * [Phase 1: Callable Isolation Gate](#phase-1-callable-isolation-gate)
->   * [Phase 2: Happy Path Clearance](#phase-2-happy-path-clearance)
->   * [Phase 3: Negative Boundary Intercept & Exception Class Audit](#phase-3-negative-boundary-intercept--exception-class-audit)
->   * [Phase 4: Deep Telemetry Field Inspection](#phase-4-deep-telemetry-field-inspection-triggered-when-deep_checktrue)
-> * [📖 Real-World Cookbooks](#-real-world-cookbooks)
->   * [Case 1: Auditing an Isolated Negative Scenario](#case-1-auditing-an-isolated-negative-scenario)
->   * [Case 2: Parameterized Test with Happy Path Verification](#case-2-parameterized-test-with-happy-path-verification-valid_params)
->   * [Case 3: Decoupled Positive Path Sweeps and Target Failures](#case-3-decoupled-positive-path-sweeps-and-target-failures)
+The comparison is opt-in: by default a text field only has to contain what you expect, and
+`exact_match` or `startswith` make it stricter. The exception that was caught is returned, so you
+can keep asserting on it (a *fluid* API).
 
 ---
 
-## ⚙️ Architectural Principles
+## 🧭 Table of Contents
 
-* **Facade Pattern:** 
-Unifies callable validation, happy-path safety passes, defensive exception interception, 
-and granular field-level property checking into a single testing entry point.
-* **Fail-Fast Gate:** 
-If the target callable under audit is not an executable object, the pipeline halts immediately, 
-protecting subsequent execution steps from raising unreadable Python crashes.
-* **Fluid API:** 
-Returns the raw, validated exception instance captured during the negative boundary interception, 
-allowing developers to chain custom assertions immediately.
-* **Opt-in Comparison Modalities:** 
-* The engine defaults to substring inclusion (`in` operator) for dynamic error text. 
-Stricter assertion paths can be configured on-demand via `exact_match` or `startswith`.
+* [`assert_exception_function`](#assert_exception_function)
+* [How the pipeline runs](#how-the-pipeline-runs)
+* [Practical usage](#practical-usage)
+* [Console output](#console-output)
+* [Errors of this package](#errors-of-this-package)
+
+[⬅️ Back to main README](../../../README.md#-testing--test-your-own-errors)
+[⬅️ Back to README_TESTING](../README_TESTING.md)
 
 ---
 
-## 🧭 Pipeline Execution Flow
+### `assert_exception_function`
 
-The orchestrator executes its compliance checks in a strict, dependency-ordered sequence:
+Audits a function that raises: it is callable, it accepts a good input, it raises the expected class
+for a bad input, and the exception it raises has the expected fields. Four checks in one fixed
+pipeline.
 
-1. **Callable Gate** (`assert_function_callable`)  
-Verifies that the target object under audit is actually an executable callable.
-2. **Valid Input Sanity Check** (`assert_function_valid_input`)  
-*Executed only when `valid_params` is supplied.* Verifies that passing clean, 
-nominal inputs allows the function to complete successfully without throwing unexpected exceptions.
-3. **Negative Boundary Check** (`assert_function_raises`)  
-Executes the target callable with malformed parameters (`invalid_params`) within 
-a secure `pytest.raises` block, capturing the raised exception and verifying its class type.
-4. **Deep Telemetry Inspection** (`assert_exception_fields`)  
-*Executed only when `deep_check=True`.* Runs a highly granular 
-compliance sweep against all populated diagnostic attributes inside the captured exception.
+**Parameters:**
+* `subtests` (*Any*): The `subtests` fixture of pytest 9.
+* `func` (*Callable*): The function under test.
+* `exception_type` (*type[BaseException]*, keyword-only): The class the function must raise.
+* `invalid_params` (*tuple | Kwargs*, keyword-only): The arguments that make the call fail. A tuple
+  is positional, a `Kwargs` is keyword, a plain `dict` is one positional value.
+* `valid_params` (*tuple | Kwargs*, keyword-only, default `UNSET`): The arguments of a call that
+  must succeed. Given, the happy path is audited first.
+* `error_name`, `label`, `message`, `expected`, `value`, `problem`, `context`, `how_to_fix`,
+  `exception`, `get_location`, `skip_locations`, `oneline` (keyword-only, default `UNSET`): The
+  expected value of that field of the caught exception; see
+  [`assert_exception_fields`](../asserts/README_ASSERTS_FIELDS.md#assert_exception_fields). `UNSET`
+  means "do not check".
+* `exact_match` (*bool*, keyword-only, default `False`): Compare text with `==` instead of
+  "contains".
+* `startswith` (*bool*, keyword-only, default `False`): Compare text with "starts with" instead of
+  "contains".
+* `verbose` (*bool*, keyword-only, default `True`): The master switch of the subtests. `False` runs
+  every check directly and stops at the first failure.
+* `intro` (*str*, keyword-only, default `""`): A prefix put in front of the names of the subtests.
+* `deep_check` (*bool*, keyword-only, default `True`): With `False` only the callable, the happy
+  path and the class of the exception are checked; the fields are skipped.
 
-[▲ Back to Top](#-assert_exception_function)
+**Returns:**
+* `BaseException`: The exception that was caught, for your own assertions.
 
----
+**Raises:**
+* `AssertionError`: A check fails. A call that raises nothing is reported by a `[Framework Guard]`
+  message.
 
-## 🔍 Quick Usage Examples
-
+**Example usage:**
 ```python
-# 1. Comprehensive audit (Happy Path validation, exception capture, and field inspection)
-assert_exception_function(
-    subtests,
-    my_func,
-    exception_type=MyError,
-    invalid_params=("bad-value",),
-    valid_params=("good-value",),
-    label="MY_LABEL",
-    message="Something went wrong",
-)
+from simplibs.exception import ParamError
+from simplibs.exception.testing import assert_exception_function
 
-# 2. High-speed smoke check (verifies only the raised exception type boundary)
-assert_exception_function(
-    subtests,
-    my_func,
-    exception_type=MyError,
-    invalid_params=("bad-value",),
-    deep_check=False,
-)
 
-# 3. Enforcing strict string equality across text fields (Exact match)
-assert_exception_function(
-    subtests,
-    my_func,
-    exception_type=MyError,
-    invalid_params=("bad-value",),
-    message="Exact Error Message",
-    exact_match=True,
-)
+def parse_age(text):
+    if not text.isdigit():
+        raise ParamError(label="age", value=text, expected="digits only")
+    return int(text)
 
-# 4. Silent mode execution without allocating individual pytest subtest frames
-assert_exception_function(
-    subtests,
-    my_func,
-    exception_type=MyError,
-    invalid_params=("bad-value",),
-    verbose=False,
-)
+
+def test_deep_check_off(subtests):
+    exc = assert_exception_function(subtests, parse_age, invalid_params=("4x",), exception_type=ParamError, deep_check=False)
+    assert exc.label == "age"
 ```
 
-[▲ Back to Top](#-assert_exception_function)
-
----
-
-## 🛠️ Configuration & Parameters
-
-### Mandatory Parameters
-
-* **`subtests`** (`Any`): 
-The native pytest subtests fixture manager instance.
-* **`func`** (`Callable[..., Any]`): 
-The target validation or logic function under test.
-* **`exception_type`** (`type[BaseException]`): 
-The expected type blueprint of the raised exception.
-* **`invalid_params`** (`tuple | Kwargs`): 
-Malformed inputs engineered to trigger the target exception.
-
-### Optional Parameters
-
-* **`valid_params`** (`tuple | Kwargs`): 
-Default: `UNSET`. 
-Clean nominal parameters expected to pass without raising errors (validates positive functional paths).
-* **Telemetry Fields** 
-(`error_name`, `label`, `message`, `expected`, `value`, `problem`, `context`, 
-`how_to_fix`, `exception`, `get_location`, `skip_locations`, `oneline`): 
-Default: `UNSET`. 
-Expected property values populated inside the caught exception instance.
-
-### Setting Parameters (Behavioral Toggles)
-
-* **`exact_match`** (`bool`): 
-Default: `False`. 
-Enforces strict exact string equality checks (using the `==` operator) across string attributes.
-* **`startswith`** (`bool`): 
-Default: `False`. 
-Validates that targeted string attributes begin with the expected substring.
-* **`verbose`** (`bool`): 
-Default: `True`. 
-Isolates each individual telemetry property check into its own pytest subtest frame.
-* **`intro`** (`str`): 
-Default: `""`. 
-An optional namespace prefix prepended to generated subtest labels.
-* **`deep_check`** (`bool`): 
-Default: `True`. 
-If `False`, limits validation to the exception class type and skips the exhaustive telemetry fields check.
-
-### Return Value
-
-* Returns the caught, instantiated exception object to support downstream custom assertions.
+<details>
+<summary>🔍 Under the hood</summary>
 
 ```python
-# Function signature:
 def assert_exception_function(
     # Required parameters:
     subtests: Any,
@@ -173,7 +98,7 @@ def assert_exception_function(
     problem: str | tuple[str, ...] | None | UnsetType = UNSET,
     context: str | tuple[str, ...] | None | UnsetType = UNSET,
     how_to_fix: str | tuple[str, ...] | None | UnsetType = UNSET,
-    exception: Exception | type[Exception] | None | UnsetType = UNSET,
+    exception: Exception | type[Exception] | tuple[Exception | type[Exception], ...] | None | UnsetType = UNSET,
     get_location: bool | int | UnsetType = UNSET,
     skip_locations: tuple[str, ...] | UnsetType = UNSET,
     oneline: bool | UnsetType = UNSET,
@@ -184,376 +109,227 @@ def assert_exception_function(
     intro: str = "",
     deep_check: bool = True,
 ) -> BaseException:
-```
-
-[▲ Back to Top](#-assert_exception_function)
-
----
-
-## 🧭 Audit Pipeline (4 Phases)
-
-### Phase 1: Callable Isolation Gate
-
-The testing engine first validates that the supplied object conforms 
-to standard Python runtime expectations and can be safely invoked.
-
-```python
-# Internal invocation:
-assert_function_callable(
-    subtests,
-    func,
-    verbose=verbose, 
-    intro=intro
-)
-
-# Executed under the hood:
-assert callable(func)
-```
-
-### Phase 2: Happy Path Clearance
-
-If you supply parameters to `valid_params`, the orchestrator unpacks them 
-and runs a trial execution. This ensures that stable inputs pass cleanly 
-and that the code path is not permanently broken.
-
-```python
-# Internal invocation:
-if valid_params is not UNSET:
-    assert_function_valid_input(
+    # 1. Verify that the target under audit is an executable object
+    assert_function_callable(
         subtests,
         func,
-        valid_params=valid_params,
-        verbose=verbose,
-        intro=intro
-    )
-    
-# Executed under the hood:
-args, kwargs = process_params(valid_params)
-func(*args, **kwargs)  # Must execute without raising any exception subclass
-```
-
-### Phase 3: Negative Boundary Intercept & Exception Class Audit
-
-The engine executes the target callable with the malformed parameters 
-from `invalid_params` inside a secure `pytest.raises` zone. 
-If the function fails to raise an exception, or raises an unexpected error type 
-(like a raw `TypeError` from signature mismatch), the **Framework Guard** 
-intercepts execution and fails the test with explicit diagnostics.
-
-```python
-# Internal invocation:
-exc = assert_function_raises(
-    subtests,
-    func,
-    invalid_params=invalid_params,
-    exception_type=exception_type,
-    verbose=verbose,
-    intro=intro
-)
-
-# Executed under the hood:
-args, kwargs = process_params(invalid_params)
-
-with pytest.raises(BaseException) as exc_info:
-    func(*args, **kwargs)
-
-exc = exc_info.value  # Extracted live exception instance
-
-# Exception type compliance check (Framework Guard)
-if not isinstance(exc, exception_type):
-    pytest.fail("[Framework Guard] Target callable raised an unexpected exception class type!")
-
-assert isinstance(exc, exception_type)
-```
-
-### Phase 4: Deep Telemetry Field Inspection (Triggered when `deep_check=True`)
-
-In the final phase, the engine performs a deep field audit against the attributes stored 
-within the captured exception. By default, it uses flexible substring searching (`in`), 
-which prevents tests from failing over minor formatting or whitespace updates.
-
-```python
-# Internal invocation:
-if deep_check:
-    assert_exception_fields(
-        subtests,
-        exc,
-        error_name=error_name,
-        label=label,
-        message=message,
-        expected=expected,
-        value=value,
-        problem=problem,
-        context=context,
-        how_to_fix=how_to_fix,
-        exception=exception,
-        get_location=get_location,
-        skip_locations=skip_locations,
-        oneline=oneline,
-        exact_match=exact_match,
-        startswith=startswith,
         verbose=verbose,
         intro=intro
     )
 
-# Executed under the hood:
-if error_name is not UNSET:
-    assert error_name in exc.error_name
-
-if label is not UNSET:
-    assert label in exc.label
-
-if message is not UNSET:
-    assert message in exc.message
-
-if expected is not UNSET:
-    assert expected in exc.expected
-
-if value is not UNSET:
-    assert value == exc.value
-
-if problem is not UNSET:
-    assert problem in exc.problem
-
-if context is not UNSET:
-    assert context in exc.context
-
-if how_to_fix is not UNSET:
-    assert how_to_fix in exc.how_to_fix
-
-if exception is not UNSET:
-    assert exception == exc.exception
-
-if get_location is not UNSET:
-    assert get_location == exc.get_location
-
-if skip_locations is not UNSET:
-    assert skip_locations == exc.skip_locations
-
-if oneline is not UNSET:
-    assert oneline == exc.oneline
-```
-
-[▲ Back to Top](#-assert_exception_function)
-
----
-
-## 📖 Real-World Cookbooks
-
-### Case 1: Auditing an Isolated Negative Scenario
-
-Consider a function designed to protect read-only system configurations. 
-It throws a structured exception if anyone attempts to overwrite the protected system blacklist.
-
-```python
-def raise_system_blacklist_mutation_error(value: Any) -> NoReturn:
-    """Raises a structured error upon attempts to modify read-only system metadata."""
-    raise SimpleExceptionSettingsError(
-        value=value,
-        label="SimpleExceptionSettings",
-        problem="The protected '_SYSTEM_BLACKLIST' attribute is strict read-only metadata.",
-        how_to_fix=(
-            "Do not attempt to alter the core framework system-level blacklist.",
-            "To skip your custom repository paths or wrapper files, append them to: SimpleExceptionSettings.LOCATION_BLACKLIST",
-        ),
-    )
-```
-
-#### Test Suite Implementation
-
-We can verify this entire contract using a single clean, declarative testing block:
-
-```python
-def test_raise_system_blacklist_mutation_error(subtests):
-    """Verify that the utility terminates execution with a precisely populated exception."""
-    assert_exception_function(
-        subtests,
-        raise_system_blacklist_mutation_error,
-        invalid_params=("bad-value",),
-        exception_type=SimpleExceptionSettingsError,
-        value="bad-value",
-        label="SimpleExceptionSettings",
-        problem="The protected '_SYSTEM_BLACKLIST' attribute is strict read-only metadata.",
-        how_to_fix=(
-            "Do not attempt to alter the core framework system-level blacklist.",
-            "To skip your custom repository paths or wrapper files, append them to: SimpleExceptionSettings.LOCATION_BLACKLIST",
-        ),
-    )
-```
-
-#### Console Reporting Output for Case 1
-
-* **Active Verbose Mode (`verbose=True` - Granular Property Tracing):**
-
-```text
-test_raise_system_blacklist_mutation_error.py::test_raise_system_blacklist_mutation_error SUBPASSED[test_callable]
-test_raise_system_blacklist_mutation_error.py::test_raise_system_blacklist_mutation_error SUBPASSED[test_raises_exception]
-test_raise_system_blacklist_mutation_error.py::test_raise_system_blacklist_mutation_error SUBPASSED[test_exception_type]
-test_raise_system_blacklist_mutation_error.py::test_raise_system_blacklist_mutation_error SUBPASSED[test_label]
-test_raise_system_blacklist_mutation_error.py::test_raise_system_blacklist_mutation_error SUBPASSED[test_value]
-test_raise_system_blacklist_mutation_error.py::test_raise_system_blacklist_mutation_error SUBPASSED[test_problem]
-test_raise_system_blacklist_mutation_error.py::test_raise_system_blacklist_mutation_error SUBPASSED[test_how_to_fix]
-test_raise_system_blacklist_mutation_error.py::test_raise_system_blacklist_mutation_error PASSED
-```
-
-* **Silent Mode (`verbose=False` - Compact Production Run):**
-
-```text
-test_raise_system_blacklist_mutation_error.py::test_raise_system_blacklist_mutation_error PASSED
-
-```
-
-[▲ Back to Top](#-assert_exception_function)
-
----
-
-### Case 2: Parameterized Test with Happy Path Verification (`valid_params`)
-
-This function validates an internal configuration cache. 
-It only accepts an empty dictionary `{}` (which acts as a cache reset). 
-Any other input must trigger a framework exception.
-
-```python
-def validate_dynamic_cls_cache(value: Any) -> None:
-    """Verifies that the configuration value is an empty dictionary — reserved for cache resets."""
-    if value != {}:
-        raise SimpleExceptionSettingsError(
-            value=value,
-            label="_dynamic_cls_cache",
-            expected="an empty dict {} — for configuration and state reset routines only",
-            problem="the multi-inheritance class cache is handled internally and cannot be manually overwritten",
-            how_to_fix=(
-                "To wipe the framework runtime state safely, invoke: SimpleExceptionSettings.reset()",
-                "To clear this cache manually during hot-reloads or tests, assign an empty dict: SimpleExceptionSettings._dynamic_cls_cache = {}",
-            ),
+    # 2. Sanity check: Execute positive pipeline if valid_params is provided
+    if valid_params is not UNSET:
+        # noinspection PyTypeChecker
+        assert_function_valid_input(
+            subtests,
+            func,
+            valid_params=valid_params,
+            verbose=verbose,
+            intro=intro
         )
+
+    # 3. Intercept execution failure and capture the triggered framework exception
+    exc = assert_function_raises(
+        subtests,
+        func,
+        invalid_params=invalid_params,
+        exception_type=exception_type,
+        verbose=verbose,
+        intro=intro
+    )
+
+    # 4. Perform localized granular telemetry deep checking if enabled
+    if deep_check:
+        assert_exception_fields(
+            subtests,
+            exc,
+            error_name=error_name,
+            label=label,
+            message=message,
+            expected=expected,
+            value=value,
+            problem=problem,
+            context=context,
+            how_to_fix=how_to_fix,
+            exception=exception,
+            get_location=get_location,
+            skip_locations=skip_locations,
+            oneline=oneline,
+            exact_match=exact_match,
+            startswith=startswith,
+            verbose=verbose,
+            intro=intro
+        )
+
+    return exc
 ```
 
-#### Test Suite Implementation
+</details>
 
-We can leverage `pytest.mark.parametrize` to sweep across multiple malformed types 
-(strings, integers, non-empty structures) while passing `valid_params=({},)` 
-in every execution to guarantee that valid cache resets never accidentally break.
+💡 Text fields are compared leniently by default (contains). Use `exact_match=True` or
+`startswith=True` when you need more.
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+### How the pipeline runs
+
+1. **Callable gate**
+   ([`assert_function_callable`](../asserts/README_ASSERTS_FUNCTIONS.md#assert_function_callable)).
+   The object can be called. If it cannot, the pipeline stops at once, so the later steps do not
+   fail with an unreadable Python error.
+2. **Happy path**
+   ([`assert_function_valid_input`](../asserts/README_ASSERTS_FUNCTIONS.md#assert_function_valid_input)).
+   *Only when `valid_params` is given.* A clean call runs to the end, which shows that the function
+   is not broken for everything.
+3. **Negative boundary**
+   ([`assert_function_raises`](../asserts/README_ASSERTS_FUNCTIONS.md#assert_function_raises)). The
+   function is called with `invalid_params` inside a `pytest.raises` block. A call that raises
+   nothing, or that raises a different class (a raw `TypeError` from a wrong signature, say), is
+   stopped by the **Framework Guard** with an explicit message.
+4. **Fields**
+   ([`assert_exception_fields`](../asserts/README_ASSERTS_FIELDS.md#assert_exception_fields)). *Only
+   with `deep_check=True`.* Every field you passed is compared with the caught exception, by default
+   with "contains", so a small change of wording does not break the test.
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+### Practical usage
+
+**Case 1: one negative scenario.** One test states the whole contract of a function: what it raises
+and what the exception says.
 
 ```python
-@pytest.mark.parametrize("invalid_value", [
-    "bad-value",            # String type
-    123,                    # Integer type
-    (),                     # Empty tuple
-    [],                     # Empty list
-    {"cached_key": str},    # Non-empty dictionary (unauthorized modification attempt)
-])
-def test_validate_dynamic_cls_cache(subtests, invalid_value):
-    """Ensure that all invalid inputs raise a guard exception while the valid input passes cleanly."""
+import pytest
+from simplibs.exception import ParamError
+from simplibs.exception.testing import assert_exception_function
+
+
+def parse_age(text):
+    if not text.isdigit():
+        raise ParamError(label="age", value=text, expected="digits only", problem="the text has other characters")
+    return int(text)
+
+
+def test_parse_age_rejects_letters(subtests):
     assert_exception_function(
         subtests,
-        validate_dynamic_cls_cache,
+        parse_age,
+        invalid_params=("4x",),
+        exception_type=ParamError,
+        label="age",
+        value="4x",
+        expected="digits only",
+        problem="the text has other characters",
+        verbose=True,
+    )
+```
+
+**Case 2: a sweep with the happy path.** Parametrize the bad inputs and keep passing `valid_params`,
+so a valid call can never break unnoticed.
+
+```python
+import pytest
+from simplibs.exception import ParamError
+from simplibs.exception.testing import assert_exception_function
+
+
+def parse_age(text):
+    if not text.isdigit():
+        raise ParamError(label="age", value=text, expected="digits only", problem="the text has other characters")
+    return int(text)
+
+
+@pytest.mark.parametrize("invalid_value", ["4x", "abc", "-1", "1.5"])
+def test_parse_age_sweep(subtests, invalid_value):
+    assert_exception_function(
+        subtests,
+        parse_age,
         invalid_params=(invalid_value,),
-        valid_params=({},),  # Audits positive execution pass (Happy Path)
-        exception_type=SimpleExceptionSettingsError,
+        valid_params=("42",),                 # the happy path is audited first
+        exception_type=ParamError,
+        label="age",
         value=invalid_value,
-        label="_dynamic_cls_cache",
-        expected="an empty dict {} — for configuration and state reset routines only",
-        problem="the multi-inheritance class cache is handled internally and cannot be manually overwritten",
-        how_to_fix=(
-            "To wipe the framework runtime state safely, invoke: SimpleExceptionSettings.reset()",
-            "To clear this cache manually during hot-reloads or tests, assign an empty dict: SimpleExceptionSettings._dynamic_cls_cache = {}",
-        ),
     )
 ```
 
-[▲ Back to Top](#-assert_exception_function)
-
----
-
-### Case 3: Decoupled Positive Path Sweeps and Target Failures
-
-Consider a complex validation utility that guards a system blacklist. 
-The blacklist must be a `tuple` containing exclusively string elements. 
-This utility raises two different error patterns: one if the container type is wrong, 
-and another if an invalid element type is detected inside it.
+**Case 3: sweeps of the valid and the invalid input apart.** When a function guards two things (here
+the container and its items), test the good inputs with
+`assert_function_valid_input` and each kind of bad input with `assert_exception_function`.
 
 ```python
-def validate_location_blacklist(value: Any) -> None:
-    """Verifies that the supplied value is a tuple containing only string elements."""
-    # 1. Audit the baseline container type
+import pytest
+from simplibs.exception import ParamError
+from simplibs.exception.testing import assert_exception_function, assert_function_valid_input
+
+
+def validate_blacklist(value):
     if not isinstance(value, tuple):
-        raise SimpleExceptionSettingsError(
-            value=value,
-            label="LOCATION_BLACKLIST",
-            expected="tuple[str, ...] — a tuple of strings containing filename patterns",
-            problem="value is not a tuple",
-            how_to_fix=(
-                "Wrap the value in a tuple: ('filename.py',)",
-                "To set an empty blacklist use an empty tuple: ()",
-            ),
-        )
+        raise ParamError(label="blacklist", value=value, expected="a tuple of strings", problem="value is not a tuple")
+    bad = [item for item in value if not isinstance(item, str)]
+    if bad:
+        raise ParamError(label="blacklist", value=bad, expected="only strings", problem="the tuple has items that are not strings")
 
-    # 2. Audit individual element types
-    bad_items = [i for i in value if not isinstance(i, str)]
-    if bad_items:
-        raise SimpleExceptionSettingsError(
-            value=bad_items,
-            label="LOCATION_BLACKLIST",
-            expected="a tuple containing only string elements",
-            problem=f"tuple contains invalid non-string elements (found {len(bad_items)} invalid item(s))",
-            how_to_fix=(
-                "Check all items — each one must be a string (str).",
-                "Each item defines a file name pattern that will be skipped during location resolution.",
-            ),
-        )
-```
 
-#### Test Suite Implementation
+@pytest.mark.parametrize("valid_input", [(), ("a.py", "b.py"), ("single.py",)])
+def test_valid_blacklists(subtests, valid_input):
+    assert_function_valid_input(subtests, validate_blacklist, valid_params=(valid_input,), verbose=False)
 
-Here is how we decouple happy-path validation sweeps from a target container structural audit:
 
-```python
-# 1. Parameterized sweep for happy paths (Valid inputs)
-@pytest.mark.parametrize("valid_input", [
-    (),                               # Empty blacklist
-    ("a.py", "b.py"),                 # Populated blacklist
-    ("single_element.py",),           # Single-element blacklist
-])
-def test_validate_location_blacklist_valid_input(subtests, valid_input):
-    """Verify that the validator allows compliant tuple layouts to pass cleanly."""
-    assert_function_valid_input(
-        subtests,
-        validate_location_blacklist,
-        valid_params=(valid_input,),  # Unpacked as positional argument
-        verbose=False
-    )
-
-# 2. Parameterized sweep for bad containers (Invalid inputs)
-@pytest.mark.parametrize("invalid_container", [
-    ["a.py", "b.py"],                 # List layout (invalid)
-    "a.py",                           # Raw string (invalid)
-    123,                              # Integer (invalid)
-    {"a.py", "b.py"},                 # Set container (invalid)
-    {"key": "value"},                 # Dictionary mapping (invalid)
-])
-def test_validate_location_blacklist_invalid_container(subtests, invalid_container):
-    """Verify that non-tuple inputs trigger a container-level diagnostic exception."""
+@pytest.mark.parametrize("bad_container", [["a.py"], "a.py", 123, {"a.py"}])
+def test_bad_container(subtests, bad_container):
     assert_exception_function(
         subtests,
-        validate_location_blacklist,
-        invalid_params=(invalid_container,),
-        valid_params=((),),                   # Reference happy-path baseline (empty tuple)
-        exception_type=SimpleExceptionSettingsError,
-        value=invalid_container,
-        label="LOCATION_BLACKLIST",
-        expected="tuple[str, ...] — a tuple of strings containing filename patterns",
+        validate_blacklist,
+        invalid_params=(bad_container,),
+        valid_params=((),),
+        exception_type=ParamError,
+        value=bad_container,
+        expected="a tuple of strings",
         problem="value is not a tuple",
-        how_to_fix=(
-            "Wrap the value in a tuple: ('filename.py',)",
-            "To set an empty blacklist use an empty tuple: ()",
-        ),
     )
 ```
 
-[▲ Back to Top](#-assert_exception_function)
+[▲ Back to top](#-table-of-contents)
 
 ---
 
-[⬅️ Back to README_TESTING](../README_TESTING.md)  
-[⬅️ Back to README](../../../README.md)
+### Console output
+
+The console output of Case 1. With `verbose=True` every check is a subtest:
+
+```text
+test_age.py::test_parse_age_rejects_letters SUBPASSED[test_callable]
+test_age.py::test_parse_age_rejects_letters SUBPASSED[test_raises_exception]
+test_age.py::test_parse_age_rejects_letters SUBPASSED[test_label]
+test_age.py::test_parse_age_rejects_letters SUBPASSED[test_expected]
+test_age.py::test_parse_age_rejects_letters SUBPASSED[test_value]
+test_age.py::test_parse_age_rejects_letters SUBPASSED[test_problem]
+test_age.py::test_parse_age_rejects_letters PASSED
+```
+
+With `verbose=False` the same audit is one line:
+
+```text
+test_age.py::test_parse_age_rejects_letters PASSED
+```
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+### Errors of this package
+
+The checks raise a plain `AssertionError` with a message that names what was expected and what was
+found; they do not use the `assert` statement, so they keep working under `python -O`. Importing
+`simplibs.exception.testing` without pytest 9 raises a `DependencyError` that says what to install.
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+[⬅️ Back to main README](../../../README.md#-testing--test-your-own-errors)
+[⬅️ Back to README_TESTING](../README_TESTING.md)

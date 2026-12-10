@@ -55,7 +55,7 @@ def test_custom_prefix_is_respected():
 
 def test_log_mode_format():
     """
-    Verifies Log Mode layout consistency: string properties (file, function) must use safe repr quotes,
+    Verifies Log Mode layout consistency: text properties (file, function) are bare when unambiguous (double-quoted otherwise),
     while the guaranteed integer line property emits cleanly as an unquoted token.
     """
     caller_info = {
@@ -65,6 +65,6 @@ def test_log_mode_format():
         "function": "my_function",
     }
     result = print_file_info(caller_info, _log_mode=True)
-    assert result == "file='my_module.py' line=42 function='my_function'"
+    assert result == "file=my_module.py line=42 function=my_function"
 
 

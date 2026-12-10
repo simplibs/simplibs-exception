@@ -8,12 +8,11 @@ def build_validation_error(
     value: Any,
     value_name: str | None = None,
     context: str | None = None,
-) -> Exception:
+) -> ValidationError:
     """Build a structured `ValidationError` exception for a failed user function or lambda."""
     rule_name = getattr(rule, "__name__", str(rule))
 
     return ValidationError(
-        error_name="VALIDATION_ERROR",
         label=value_name,
         expected=f"value satisfying callable condition '{rule_name}'",
         value=value,

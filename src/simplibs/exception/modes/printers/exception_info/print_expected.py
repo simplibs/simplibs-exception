@@ -1,3 +1,6 @@
+from ..logfmt import logfmt_value
+
+
 def print_expected(
     expected: str | None,
     *,
@@ -15,15 +18,15 @@ def print_expected(
             Example:   Expected:  a positive integer greater than 0
 
         Log Mode (_log_mode=True):
-            Structure: expected='<EXPECTED>'
-            Example:   expected='a positive integer greater than 0'
+            Structure: expected=<EXPECTED>   (double-quoted when it contains spaces or special characters)
+            Example:   expected="a positive integer greater than 0"
     """
     if not expected:
         return None
 
-    # 1. LOG MODE: Secure string representation for centralized logging
+    # 1. LOG MODE: Valid logfmt token for centralized logging
     if _log_mode:
-        return f"expected={expected!r}"
+        return f"expected={logfmt_value(expected)}"
 
     # 2. STANDARD MODE: Human-friendly literal rendering with a fixed prefix margin
     return prefix + expected
@@ -43,11 +46,10 @@ a precision-padded 11-character `prefix` (`"Expected:  "`) to ensure that both t
 anticipated condition and the actual faulty payload line up perfectly on the left margin, 
 making visual diffing effortless for a human operator.
 
-## Log Mode Row Safety via Repr (!r)
-When `_log_mode=True`, the string is sanitized using the `!r` formatting flag. 
-Since criteria parameters might include code symbols, types, or raw validation rules 
-containing whitespace, raw quotes, or commas, `repr()` encapsulation guarantees 
-the field token maps cleanly as a single entity in space-delimited text log parsers.
+## Log Mode: one logfmt token
+When `_log_mode=True`, the text goes through `logfmt_value`: it is written bare when it is a simple word and
+double-quoted, with JSON-style escaping, otherwise (`expected="..."`). Quoting happens once, in `logfmt_value`, so the
+printer needs no escaping of its own.
 
 ## Usage
 Placed immediately prior to the runtime value observer token inside the layout matrix:

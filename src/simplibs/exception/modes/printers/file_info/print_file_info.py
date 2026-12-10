@@ -1,3 +1,6 @@
+from ..logfmt import logfmt_value
+
+
 def print_file_info(
     caller_info: dict | None,
     *,
@@ -15,8 +18,8 @@ def print_file_info(
             Example:   File info: src/auth/service.py | line: 42 | function: login_user
 
         Log Mode (_log_mode=True):
-            Structure: file='<FILE>' line=<LINE> function='<FUNCTION>'
-            Example:   file='src/auth/service.py' line=42 function='login_user'
+            Structure: file=<FILE> line=<LINE> function=<FUNCTION>   (text values are double-quoted only when needed)
+            Example:   file=service.py line=42 function=login_user
     """
     if not caller_info:
         return None
@@ -27,7 +30,7 @@ def print_file_info(
 
     # 1. LOG MODE: Structured, space-separated attributes for logging frameworks
     if _log_mode:
-        return f"file={file!r} line={line} function={function!r}"
+        return f"file={logfmt_value(str(file))} line={line} function={logfmt_value(str(function))}"
 
     # 2. STANDARD MODE: Clean, human-readable layout separated by vertical pipes
     return f"{prefix}{file} | line: {line} | function: {function}"
@@ -47,22 +50,18 @@ This function operates under the architectural assumption that the incoming
 processing pipeline. 
 
 During that lifecycle, `process_skip_locations` forcefully merges any user-defined 
-`LOCATION_BLACKLIST` or `skip_locations` parameters with `SimpleExceptionSettings._SYSTEM_BLACKLIST`. 
-Because `_SYSTEM_BLACKLIST` permanently contains `"<"` and `"simplibs/exception"`, all internal 
-Python evaluation frames (such as `<string>`) and internal framework internals are guaranteed 
-to be stripped out *before* reaching this formatting layer. 
+`LOCATION_BLACKLIST` or `skip_locations` parameters with the system blacklists of `SimpleExceptionSettings`. 
+Because those permanently contain `"<frozen"` and `"module:simplibs.exception"` (and, unless the developer switch
+`SHOW_INTERNAL_FRAMES` is on, `"module:simplibs"`), interpreter internals and the framework's own frames are
+guaranteed to be stripped out *before* reaching this formatting layer. 
 
 As a result, this printer contains no defensive filtering or validation logic for 
 dynamic frames, maintaining a zero-redundancy, high-performance rendering path.
 
 ## Log Mode Structural Integrity
-When `_log_mode=True`, the function generates an explicit key-value string:
-`file='utils.py' line=42 function='parse_data'`. 
-Both `file` and `function` are processed with the `!r` flag. Since filenames can 
-contain spaces and Python functions can have diverse naming patterns or wrappers, 
-wrapping them in native representation quotes keeps log aggregators happy and prevents 
-unexpected row splitting. The `line` property is a guaranteed integer, so it is 
-emitted safely without quotes.
+When `_log_mode=True`, the function generates one token per part: `file=utils.py line=42 function=parse_data`.
+`file` and `function` go through `logfmt_value`, so a name with a space is double-quoted (`file="my utils.py"`),
+and `line` is a guaranteed integer, so it is written bare.
 
 ## Usage
 Used hand-in-hand with the full path printer to provide a comprehensive location footprint:

@@ -1,5 +1,6 @@
 # Outers
 from ..dividers import EMPTY_PREFIX
+from ..logfmt import logfmt_value
 
 
 def print_context(
@@ -25,8 +26,8 @@ def print_context(
             Example:   Context:   Occurred during the batch migration of user profiles. Processing record chunk #42 (items 4200-4300).
 
         Log Mode (_log_mode=True):
-            Structure: context='<CONTEXT_FLATTENED_WITH_SPACES>'
-            Example:   context='Occurred during the batch migration of user profiles. Processing record chunk #42 (items 4200-4300).'
+            Structure: context=<CONTEXT_FLATTENED_WITH_SPACES>   (double-quoted when it contains spaces or special characters)
+            Example:   context="Occurred during the batch migration of user profiles. Processing record chunk #42 (items 4200-4300)."
     """
     if not context:
         return None
@@ -34,14 +35,14 @@ def print_context(
     # --- FAST PATH: Optimize for primitive flat string inputs ---
     if isinstance(context, str):
         if _log_mode:
-            return f"context={context!r}"
+            return f"context={logfmt_value(context)}"
         return prefix + context
 
     # --- STANDARD PATH: Process multi-line collections (tuple) ---
     # 1. LOG MODE: Flatten all lines into a single string for machine processing
     if _log_mode:
         flat_context = " ".join(context)
-        return f"context={flat_context!r}"
+        return f"context={logfmt_value(flat_context)}"
 
     # 2. ONELINE MODE: Inline all items separated by spaces, ignoring vertical margins
     if _oneline:
@@ -82,8 +83,8 @@ If multiple lines are detected, the function processes the data through the stan
   forming a perfect vertical aligned column block.
 - **Oneline Mode (`_oneline=True`)**: Drops all alignment indentation padding and collapses all 
   tuple text entries into a flat space-separated row, preserving the human prefix tag.
-- **Log Mode (`_log_mode=True`)**: Discards the human prefix, joins lines with spaces, and wraps the 
-  entire outcome inside safe `repr()` quotes using the `!r` formatting token to safeguard machine parsers.
+- **Log Mode (`_log_mode=True`)**: Discards the human prefix, joins lines with spaces and passes the text through
+  `logfmt_value`, so the field is one token for machine parsers.
 
 ## Visual Output Typology
 
@@ -96,7 +97,7 @@ Context:   This is the first line of the context data.
 Context: This is the first line of the context data. This is the second line.
 
 # Log Mode (Machine-readable layout)
-context='This is the first line of the context data. This is the second line.'
+context="This is the first line of the context data. This is the second line."
 
 ```
 

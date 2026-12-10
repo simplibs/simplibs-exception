@@ -2,10 +2,10 @@ from dataclasses import dataclass
 # Inners
 from .SimpleExceptionInternalError import SimpleExceptionInternalError
 
-@dataclass
+@dataclass(eq=False)
 class SimpleExceptionModeError(SimpleExceptionInternalError):
     """Raised when the framework formatting mode encounters an invalid data interface contract."""
-    error_name: str = "MODE ERROR"
+    error_name: str = "MODE_ERROR"
 
 
 _DESIGN_NOTES = """

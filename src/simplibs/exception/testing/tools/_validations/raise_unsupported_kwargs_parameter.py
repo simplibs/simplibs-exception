@@ -1,6 +1,6 @@
 from typing import Any, NoReturn
 
-from ....core._helpers.internal_exceptions import SimpleExceptionSettingsError
+from ....exceptions import ParamError
 
 
 def raise_unsupported_kwargs_parameter(
@@ -16,7 +16,7 @@ def raise_unsupported_kwargs_parameter(
 
     # Branch 1: Too many positional arguments passed to the wrapper
     if len(args) > 1:
-        raise SimpleExceptionSettingsError(
+        raise ParamError(
             value=args,
             label=label,
             problem=f"The wrapper accepts at most one positional mapping argument, received {len(args)}.",
@@ -27,7 +27,7 @@ def raise_unsupported_kwargs_parameter(
         )
 
     # Branch 2: Singular positional argument is not a valid Mapping
-    raise SimpleExceptionSettingsError(
+    raise ParamError(
         value=args[0] if args else None,
         label=label,
         problem=f"Expected a valid collections.abc.Mapping structure, received '{type(args[0]).__name__}'.",
@@ -51,5 +51,7 @@ The function analyzes the provided arguments tuple to isolate the exact develope
 1. **Multi-Argument Overflow:** Triggered when more than one positional collection is supplied.
 2. **Invalid Type Inversion:** Triggered when the single positional element fails the `Mapping` interface check.
 
-Both paths leverage `SimpleExceptionSettingsError` to emit comprehensive, structured remediation logs.
+Both paths raise `ParamError` (the shared exception for a malformed parameter) to emit comprehensive,
+structured remediation logs. The failure is a bad argument handed to `Kwargs`, not a settings problem, so the
+settings-specific internal error family is deliberately not used here.
 """

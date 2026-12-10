@@ -51,7 +51,7 @@ class FuncCase:
     problem: str | tuple[str, ...] | None | UnsetType = UNSET
     context: str | tuple[str, ...] | None | UnsetType = UNSET
     how_to_fix: str | tuple[str, ...] | None | UnsetType = UNSET
-    exception: Exception | type[Exception] | None | UnsetType = UNSET
+    exception: Exception | type[Exception] | tuple[Exception | type[Exception], ...] | None | UnsetType = UNSET
     get_location: bool | int | UnsetType = UNSET
     skip_locations: tuple[str, ...] | UnsetType = UNSET
     oneline: bool | UnsetType = UNSET

@@ -1,54 +1,104 @@
-# 🧩 `raise_with_location_offset`
+# 🧩 `exception/tools/raise_with_location_offset`
 
-**Unified Re-raising and Call-Site Calibration Utility**
+**Raises an exception with its reported location moved, in one call.**
 
----
+When an error is caught and raised again to a higher layer (an API controller, a database adapter, a middleware
+wrapper), the frames of the adapter itself end up in the report. `exc.with_location_offset(offset)` moves the
+location, but it returns a copy that you still have to `raise`. `raise_with_location_offset(exc, offset)` does
+both in one call, and it accepts native Python exceptions too, so the same line works for either kind.
 
-## 🏷️ Purpose of the Utility
+```python
+from simplibs.exception import SimpleException
+from simplibs.exception.tools import raise_with_location_offset
 
-When managing errors across multi-layered software architectures—such as API controllers, 
-database adapters, or middleware wrappers—developers frequently catch an exception 
-and re-throw it to a higher application layer.
+def run():
+    raise_with_location_offset(SimpleException("Database transaction failed"), offset=1)
 
-To prevent internal adapter or wrapper frames from polluting the terminal output or logs, 
-the exception's target stack-trace location must be shifted deeper into the execution stack.
+run()    # -> raises: reported at the caller of run, not inside it
+```
 
-* **Standard Fluent Approach:** 
-Requires modifying and then explicitly raising the object: `raise exc.with_location_offset(offset)`.
-* **This Utility:** 
-Consolidates this pattern into a single functional command pass. 
-It supports both custom `SimpleException` structures and native standard Python exceptions 
-under one unified interface.
+## A note on `offset`
 
----
+The exception remembers the chain of relevant frames from the moment it was created. `offset=1` moves the
+reported location one frame further along that chain: to the caller of the function that created the exception,
+when it was created in the function that calls `raise_with_location_offset`. The result does not depend on where
+the call is made.
 
-## ⚙️ Architectural Principles
+## A note on plain exceptions
 
-* **Explicit Duck-Typing:** 
-To eliminate import-time package-dependency loops and remain completely decoupled 
-from specific high-level exception class paths, the utility evaluates capabilities 
-at runtime using structural duck-typing (checking for the presence of the `with_location_offset` method).
-* **Resilient Standard Fallback:** 
-If a native Python exception (such as `ValueError` or `KeyError`) is passed, 
-the utility seamlessly degrades into a standard passthrough dispatcher, 
-raising the raw error without modification.
-* **Traceback Context Isolation:** 
-Uses the `raise exc from None` pattern for native fallbacks. 
-This prevents Python from compounding local frame mutation exception contexts, 
-fully preserving the original underlying traceback graph.
+A native exception (`ValueError`, `KeyError`, ...) is raised with `raise exc from None`. The traceback shows it
+without the "During handling of the above exception..." chain, and an explicit `__cause__` that was set on the
+instance before the call is cleared. To keep the original error as a cause, give it to a `SimpleException`
+(`exception=err`), as in the example below.
 
 ---
 
-## 📄 Complete Function Implementation
+## 🧭 Table of Contents
 
-The implementation is highly robust, lightweight, and designed with defensive execution fallbacks:
+* [`raise_with_location_offset`](#raise_with_location_offset)
+* [Why it is built this way](#why-it-is-built-this-way)
+* [Under the hood](#under-the-hood)
+* [Practical usage](#practical-usage)
+* [Errors of this function](#errors-of-this-function)
+
+[⬅️ Back to main README](../../README.md#-tools--small-helpers-for-errors)
+
+---
+
+### `raise_with_location_offset`
+
+Raises the given exception after moving its reported location by `offset` relevant frames, when it supports that.
+
+**Parameters:**
+* `exc` (*BaseException | SimpleExceptionProtocol | Any*): The exception to raise. Anything with a
+  `with_location_offset` method (a `SimpleException`) is raised as a shifted copy; any other exception is
+  raised as it is.
+* `offset` (*int*, default `1`): The number of relevant frames the reported location moves along the chain.
+
+**Returns:**
+* `NoReturn`: It always raises.
+
+**Raises:**
+* The exception it was given, as described above. An object that is not an exception at all makes Python raise
+  its own `TypeError` ("exceptions must derive from BaseException").
+
+**Example usage:**
+```python
+from simplibs.exception import SimpleException
+from simplibs.exception.tools import raise_with_location_offset
+
+raise_with_location_offset(SimpleException("Failed"))         # -> raises: a SimpleException, one frame further
+raise_with_location_offset(ValueError("plain"), offset=2)     # -> raises: the ValueError itself, untouched
+raise_with_location_offset("not an exception")                # -> raises: Python's TypeError
+```
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+### Why it is built this way
+
+* **Two steps become one.** Shifting and raising are always done together, so a forgotten `raise` cannot leave a
+  shifted copy unused.
+* **Explicit duck typing.** The function checks at runtime whether the exception has `with_location_offset`
+  instead of importing a concrete class, which keeps the package free of import loops and open to any
+  exception that offers the method.
+* **A resilient standard fallback.** A native exception is passed through as a plain dispatcher: the raw error is
+  raised without modification.
+* **Traceback context isolation.** The native fallback uses `raise exc from None`, so Python does not add the
+  context of the local frame to the original traceback.
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+### Under the hood
 
 ```python
 def raise_with_location_offset(
     exc: "BaseException | SimpleExceptionProtocol | Any",
     offset: int = 1,
 ) -> NoReturn:
-    """Takes an exception, applies a relative stack-frame location offset if supported, and raises it."""
     # 1. Evaluate via runtime duck-typing whether the exception supports frame shifting mutation
     if hasattr(exc, "with_location_offset"):
         raise exc.with_location_offset(offset)
@@ -59,47 +109,78 @@ def raise_with_location_offset(
     raise exc from None
 ```
 
-[🔼 Back to Top](#-raise_with_location_offset)
+> 💡 The shifted copy of a `SimpleException` is raised without `from None`: it keeps the link to a caught exception
+> that was passed as `exception=`.
+
+[▲ Back to top](#-table-of-contents)
 
 ---
 
-## 🔍 Practical Usage Example
+### Practical usage
 
-Below is a comparison demonstrating how this utility simplifies error-propagation blocks.
-
-### ❌ Without `raise_with_location_offset` (Two-Step Manual Invocation)
+**Without `raise_with_location_offset`**, shifting and raising are two steps:
 
 ```python
 from simplibs.exception import SimpleException
 
+def execute_db_query(data):
+    raise ConnectionError("refused")
+
 def process_transaction(data):
     try:
         execute_db_query(data)
-    except DatabaseConnectionError as err:
+    except ConnectionError as err:
         exc = SimpleException("Database transaction failed", exception=err)
-        # Requires manual instantiation modification followed by an explicit raise
         raise exc.with_location_offset(1)
+
+def main():
+    process_transaction({})
+
+try:
+    main()
+except SimpleException as error:
+    caught = error
+
+caught.caller_info["function"]    # -> 'main'
 ```
 
-### ✔️ With `raise_with_location_offset` (One-Line Propagation)
+**With `raise_with_location_offset`**, they are one call:
 
 ```python
 from simplibs.exception import SimpleException
 from simplibs.exception.tools import raise_with_location_offset
 
+def execute_db_query(data):
+    raise ConnectionError("refused")
+
 def process_transaction(data):
     try:
         execute_db_query(data)
-    except DatabaseConnectionError as err:
-        # Instantly calibrates and raises in a single operational step
-        raise_with_location_offset(
-            SimpleException("Database transaction failed", exception=err), 
-            offset=1
-        )
+    except ConnectionError as err:
+        raise_with_location_offset(SimpleException("Database transaction failed", exception=err), offset=1)
+
+def main():
+    process_transaction({})
+
+try:
+    main()
+except SimpleException as error:
+    caught = error
+
+caught.caller_info["function"]    # -> 'main'
 ```
 
-[🔼 Back to Top](#-raise_with_location_offset)
+[▲ Back to top](#-table-of-contents)
 
 ---
 
-[⬅️ Back to README](../../README.md)
+### Errors of this function
+
+It raises **no cards of its own**: it raises the exception it was given. An object that is not an exception ends
+in Python's own `TypeError`.
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+[⬅️ Back to main README](../../README.md#-tools--small-helpers-for-errors)

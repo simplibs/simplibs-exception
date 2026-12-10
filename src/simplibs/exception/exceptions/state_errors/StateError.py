@@ -10,7 +10,7 @@ class StateError(SimpleError):
     specific state contexts (e.g. missing initialization, invalid
     configuration) should subclass this rather than being raised directly.
     """
-    pass
+    error_name: str = "STATE_ERROR"
 
 
 _DESIGN_NOTES = """

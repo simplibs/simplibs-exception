@@ -9,7 +9,7 @@ class ConversionError(SimpleError):
     distinct from `ValidationError`, since the input may be well-formed but
     simply incompatible with the target type or format.
     """
-    pass
+    error_name: str = "CONVERSION_ERROR"
 
 
 _DESIGN_NOTES = """

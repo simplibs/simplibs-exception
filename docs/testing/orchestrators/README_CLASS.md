@@ -1,128 +1,95 @@
-# ✨ `assert_exception_class`
+# 🧩 `exception/testing` — `assert_exception_class`
 
-**Comprehensive Exception Class Audit**
+**Audit an exception class in one call.**
 
-`assert_exception_class` is the primary orchestrator implementing the **Facade** pattern 
-within the `SimpleException` testing infrastructure. 
-It unifies four granular, isolated compliance audits into a single, 
-predictable, sequential verification pipeline.
-
-## 💡 Table of Contents:
-> * [⚙️ Architectural Principles](#-architectural-principles)
-> * [🧭 Pipeline Execution Flow](#-pipeline-execution-flow)
-> * [🔍 Quick Usage Examples](#-quick-usage-examples)
-> * [🛠️ Configuration & Parameters](#-configuration--parameters)
-> * [🔄 Audit Pipeline (4 Phases)](#-audit-pipeline-4-phases)
->   * [Phase 1: Inheritance Hierarchy (Fail-Fast Gate)](#phase-1-inheritance-hierarchy-fail-fast-gate)
->   * [Phase 2: Class Defaults Reflection](#phase-2-class-defaults-reflection)
->   * [Phase 3: Constructor Propagation](#phase-3-constructor-propagation-triggered-when-deep_checktrue)
->   * [Phase 4: Public API & Serializers](#phase-4-public-api--serializers-triggered-when-deep_checktrue)
-> * [📖 Real-World Examples](#-real-world-examples)
-> * [📊 Terminal Output Comparison](#-terminal-output-comparison)
+`assert_exception_class` is the main orchestrator for exception classes. It runs four smaller checks
+as one pipeline, and your own tests stay short.
 
 ---
 
-## ⚙️ Architectural Principles
+## 🧭 Table of Contents
 
-* **Facade Pattern:** 
-Orchestrates multiple low-level structural evaluations through a single master gateway.
-* **Fail-Fast Gate:** 
-Halts pipeline execution immediately if basic inheritance contracts are broken, 
-protecting subsequent dynamic reflection scanners from raising unpredictable, unreadable crashes.
-* **Fluid API:** 
-Returns the raw, validated exception instance initialized during the class defaults phase, 
-allowing developers to chain custom assertions immediately.
-* **Verbosity Hierarchy:** 
-Integrates a dual-gate verbosity routing. The global `verbose` parameter 
-controls standard pytest subtest generation, while `verbose_constructor` 
-acts as a fine-tuning flag for deep parameterization audits.
+* [`assert_exception_class`](#assert_exception_class)
+* [How the pipeline runs](#how-the-pipeline-runs)
+* [Practical usage](#practical-usage)
+* [Console output](#console-output)
+* [Errors of this package](#errors-of-this-package)
 
+[⬅️ Back to main README](../../../README.md#-testing--test-your-own-errors)
+[⬅️ Back to README_TESTING](../README_TESTING.md)
 
 ---
 
-## 🧭 Pipeline Execution Flow
+### `assert_exception_class`
 
-The orchestrator executes its compliance checks in a strict, dependency-ordered sequence:
+Audits an exception class in one call: the hierarchy, the defaults, the constructor and the public
+interface. It unifies four checks into one fixed pipeline (the *Facade* pattern) and returns the
+instance that it built.
 
-1. **Inheritance Contract** (`assert_class_inheritance`)
-Verifies that the exception class natively derives from `BaseException` 
-and `SimpleExceptionData` (plus optional custom polymorphic base blueprints).
-2. **Class Defaults Reflection** (`assert_class_defaults`)
-Verifies that parameterless instantiation correctly inherits fallback class-level properties. 
-Returns this vanilla exception instance.
-3. **Constructor Propagation** (`assert_class_constructor`)
-*Executed only when `deep_check=True`.* Audits the state initialization boundaries 
-of the exception's `__init__` layer.
-4. **Public API Contract** (`assert_class_interface`)
-*Executed only when `deep_check=True`.* Audits the type compliance of standard 
-Python dunder methods and built-in serializátor methods (`to_dict`, `to_json`, etc.).
+**Parameters:**
+* `subtests` (*Any*): The `subtests` fixture of pytest 9.
+* `exc_class` (*type[Any]*): The exception class to audit.
+* `expected_parents` (*type | tuple[type, ...]*, keyword-only, default `UNSET`): Extra parents the
+  class must derive from.
+* `exact_match` (*bool*, keyword-only, default `False`): Compare text with `==` instead of
+  "contains".
+* `startswith` (*bool*, keyword-only, default `False`): Compare text with "starts with" instead of
+  "contains".
+* `verbose` (*bool*, keyword-only, default `True`): The master switch of the subtests. `False` runs
+  every check directly and stops at the first failure.
+* `verbose_constructor` (*bool*, keyword-only, default `False`): With `True` the constructor check
+  expands into one subtest per field (it needs `verbose=True` as well).
+* `intro` (*str*, keyword-only, default `""`): A prefix put in front of the names of the subtests.
+* `deep_check` (*bool*, keyword-only, default `True`): With `False` only the hierarchy and the
+  defaults are audited; the constructor and the public interface are skipped.
 
-[▲ Back to Top](#-assert_exception_class)
+**Returns:**
+* `BaseException`: The instance created without arguments during the defaults check, for your own
+  assertions.
 
----
+**Raises:**
+* `AssertionError`: Any of the four checks fails.
 
-## 🔍 Quick Usage Examples
-
+**Example usage:**
 ```python
-# 1. Standard comprehensive class audit
-assert_exception_class(subtests, MyError)
+from simplibs.exception import SimpleError
+from simplibs.exception.testing import assert_exception_class
 
-# 2. Enforcing strict string equality across defaults (Exact match)
-assert_exception_class(subtests, MyError, exact_match=True)
 
-# 3. Validating defaults using prefix matching
-assert_exception_class(subtests, MyError, startswith=True)
+class QuotaError(SimpleError):
+    error_name = "QUOTA_ERROR"
+    label = "quota"
 
-# 4. Silent mode execution without allocating pytest subtest frames
-assert_exception_class(subtests, MyError, verbose=False)
 
-# 5. Fast-pass execution (bypassing deep constructor and serialization audits)
-assert_exception_class(subtests, MyError, deep_check=False)
+def test_standard(subtests):
+    assert_exception_class(subtests, QuotaError)
+
+
+def test_exact_match(subtests):
+    assert_exception_class(subtests, QuotaError, exact_match=True)
+
+
+def test_startswith(subtests):
+    assert_exception_class(subtests, QuotaError, startswith=True)
+
+
+def test_silent(subtests):
+    assert_exception_class(subtests, QuotaError, verbose=False)
+
+
+def test_fast_pass(subtests):
+    assert_exception_class(subtests, QuotaError, deep_check=False)
+
+
+def test_with_a_parent(subtests):
+    exc = assert_exception_class(subtests, QuotaError, expected_parents=SimpleError)
+    assert exc.label == "quota"
 ```
 
-[▲ Back to Top](#-assert_exception_class)
-
----
-
-## 🛠️ Configuration & Parameters
-
-Customize the behavior of the orchestrator using the configuration parameters detailed below.
-
-### Mandatory Parameters
-
-* **`subtests`** (`Any`): The native pytest subtests fixture manager instance.
-* **`exc_class`** (`type[Any]`): The target exception class to validate.
-
-### Optional Parameters
-
-* **`expected_parents`** (`type[Any] | tuple[type[Any], ...]`): 
-Default: `UNSET`. 
-A class type or tuple of class types that the target exception must natively inherit from (verifies polymorphic subsystem handling).
-* **`exact_match`** (`bool`): 
-Default: `False`. 
-Enforces strict exact equality comparison on string attributes.
-* **`startswith`** (`bool`): 
-Default: `False`. 
-Validates that targeted string attributes begin with the expected substring.
-* **`verbose`** (`bool`): 
-Default: `True`. 
-The master gate controlling global subtest frame allocation.
-* **`verbose_constructor`** (`bool`): 
-Default: `False`. 
-If `True`, expands individual field propagation checks inside the constructor subtest block.
-* **`intro`** (`str`): 
-Default: `""`. 
-An optional namespace prefix prepended to generated subtest labels.
-* **`deep_check`** (`bool`): 
-Default: `True`. 
-If `True`, executes advanced constructor propagation and public serialization API checks.
-
-### Return Value
-
-* Returns the instantiated exception object captured during the defaults verification run.
+<details>
+<summary>🔍 Under the hood</summary>
 
 ```python
-# Function signature:
 def assert_exception_class(
     subtests: Any,
     exc_class: type[Any],
@@ -135,261 +102,158 @@ def assert_exception_class(
     intro: str = "",
     deep_check: bool = True,
 ) -> BaseException:
-```
-
-[▲ Back to Top](#-assert_exception_class)
-
----
-
-## 🔄 Audit Pipeline (4 Phases)
-
-### Phase 1: Inheritance Hierarchy (Fail-Fast Gate)
-
-This step ensures that the exception class aligns with Python's runtime requirements 
-and the framework's internal layout. If this contract is broken, execution halts immediately.
-
-```python
-# Internal invocation:
-assert_class_inheritance(
-    subtests,
-    exc_class,
-    expected_parents=expected_parents,
-    verbose=verbose,
-    intro=intro
-)
-
-# Executed under the hood:
-assert issubclass(exc_class, BaseException)
-assert issubclass(exc_class, SimpleExceptionData)
-assert issubclass(exc_class, expected_parents)  # Evaluated only if custom parents are supplied
-```
-
-### Phase 2: Class Defaults Reflection
-
-The engine initializes a parameterless instance of the exception 
-and verifies that its initial states cleanly mirror the static metadata 
-declared directly on the class body level.
-
-```python
-# Internal invocation:
-exc = assert_class_defaults(
-    subtests,
-    exc_class,
-    exact_match=exact_match,
-    startswith=startswith,
-    verbose=verbose,
-    intro=intro
-)
-
-# Executed under the hood (attribute extraction and comparison):
-class_dict = exc_class.__dict__
-return assert_exception_fields(
-    subtests,
-    exc,
-    error_name=class_dict.get("error_name", UNSET),
-    label=class_dict.get("label", UNSET),
-    message=class_dict.get("message", UNSET),
-    expected=class_dict.get("expected", UNSET),
-    value=class_dict.get("value", UNSET),
-    problem=class_dict.get("problem", UNSET),
-    context=class_dict.get("context", UNSET),
-    how_to_fix=class_dict.get("how_to_fix", UNSET),
-    exception=class_dict.get("exception", UNSET),
-    get_location=class_dict.get("get_location", UNSET),
-    skip_locations=class_dict.get("skip_locations", UNSET),
-    oneline=class_dict.get("oneline", UNSET),
-    exact_match=exact_match,
-    startswith=startswith,
-    verbose=verbose,
-    intro=intro + subintro,
-)
-```
-
-### Phase 3: Constructor Propagation (Triggered when `deep_check=True`)
-
-The engine generates a dense reference telemetry matrix and passes 
-it directly into the class constructor. It then audits the active instance 
-to confirm that all parameters propagated successfully 
-and that core identities are exposed in `str(exc)`.
-
-```python
-# Internal invocation:
-if deep_check:
-    assert_class_constructor(
+    # 1. Verify inheritance hierarchy contract (Fail-Fast gate)
+    assert_class_inheritance(
         subtests,
         exc_class,
-        verbose=verbose and verbose_constructor,
-        intro=intro
-    )
-
-# Executed under the hood:
-_message = "<message>"
-_value = "<value>"
-_label = "<label>"
-_expected = "<expected>"
-_problem = "<problem>"
-_context = "<context>"
-_how_to_fix = "<how_to_fix>"
-_error_name = "<ERROR_NAME>"
-_exception = ValueError("test exception")
-_get_location = False
-_skip_locations = ("<skip_locations>",)
-_oneline = True
-
-# Instantiation of the test object with the full telemetry dataset
-dummy_exc = exc_class(
-    message=_message,
-    value=_value,
-    label=_label,
-    expected=_expected,
-    problem=_problem,
-    context=_context,
-    how_to_fix=_how_to_fix,
-    error_name=_error_name,
-    exception=_exception,
-    get_location=_get_location,
-    skip_locations=_skip_locations,
-    oneline=_oneline,
-)
-
-# 1. Auditing that the instance layout perfectly mirrors the reference data
-assert_exception_fields(
-    subtests, dummy_exc,
-    message=_message, value=_value, label=_label, expected=_expected,
-    problem=_problem, context=_context, how_to_fix=_how_to_fix,
-    error_name=_error_name, exception=_exception, get_location=_get_location,
-    skip_locations=_skip_locations, oneline=_oneline,
-    exact_match=True, verbose=verbose, intro=intro + subintro,
-)
-
-# 2. Verifying that core diagnostic identities seep into str()
-exc_str = str(dummy_exc)
-assert _error_name in exc_str
-assert _message in exc_str
-```
-
-### Phase 4: Public API & Serializers (Triggered when `deep_check=True`)
-
-The final validation phase guarantees public-facing data integrity. 
-It ensures that standard dunder methods yield appropriate types 
-and that all built-in serialization channels execute cleanly.
-
-```python
-# Internal invocation:
-if deep_check:
-    assert_class_interface(
-        subtests,
-        exc_class,
+        expected_parents=expected_parents,
         verbose=verbose,
         intro=intro
     )
 
-# Executed under the hood:
-assert isinstance(str(exc), str)
-assert isinstance(repr(exc), str)
-assert isinstance(exc.to_dict(), dict)
-assert isinstance(exc.to_debug_dict(), dict)
-assert isinstance(exc.to_json(), str)
-```
-
-[▲ Back to Top](#-assert_exception_class)
-
----
-
-## 📖 Real-World Examples
-
-The following example demonstrates how to audit an internal framework exception. 
-This scenario showcases that the assertion suite operates flawlessly even 
-on lightweight exception instances constructed on a mix of `SimpleExceptionData` and `Exception`.
-
-### Target Exception Class Under Test
-
-```python
-@dataclass
-class SimpleExceptionInternalError(SimpleExceptionData, Exception):
-    """Internal library exception — bypasses validation, direct output."""
-
-    # Override standard error identifier
-    error_name: str = "INTERNAL ERROR"
-
-    def __post_init__(self):
-        from ...modes import PRETTY
-        rendered_message = PRETTY.render(self, validate=False)
-        Exception.__init__(self, rendered_message)
-```
-
-### Executing the Test Suites
-
-This test suite demonstrates how `assert_exception_class` takes care 
-of standard structure audits, leaving developers free to focus on writing 
-specialized functional checks (such as verifying raw formatting modes) downstream.
-
-```python
-import pytest
-
-def test_internal_error_basic_contract(subtests):
-    """Run the universal verification pipeline for inheritance, defaults, constructor, and API."""
-    assert_exception_class(
+    # 2. Verify class-level default values and grab a vanilla instance
+    # Pass comparison control parameters; default behavior is substring inclusion
+    exc = assert_class_defaults(
         subtests,
-        SimpleExceptionInternalError,
-        verbose=False
+        exc_class,
+        exact_match=exact_match,
+        startswith=startswith,
+        verbose=verbose,
+        intro=intro
     )
 
-def test_str_contains_rendered_pretty_message():
-    """Custom Test: Verifying that PRETTY layouts successfully render telemetry."""
-    err = SimpleExceptionInternalError(label="my-label", problem="something broke")
+    # Execute extended structural audits under deep checking conditions
+    if deep_check:
+
+        # 3. Verify explicit constructor propagation with dynamic telemetry payloads.
+        assert_class_constructor(
+            subtests,
+            exc_class,
+            verbose=verbose and verbose_constructor,
+            intro=intro
+        )
+
+        # 4. Verify public object API, dunder formatting, and serializers type integrity
+        assert_class_interface(
+            subtests,
+            exc_class,
+            verbose=verbose,
+            intro=intro
+        )
+
+    return exc
+```
+
+</details>
+
+💡 The `verbose` switch has two gates: `verbose` decides about all subtests, and
+`verbose_constructor` fine-tunes the constructor audit (it runs in subtests only when both are
+`True`).
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+### How the pipeline runs
+
+The checks run in a fixed, dependency-ordered sequence:
+
+1. **Inheritance**
+   ([`assert_class_inheritance`](../asserts/README_ASSERTS_CLASS.md#assert_class_inheritance)). The
+   class derives from `BaseException` and `SimpleExceptionData`, and from your `expected_parents`.
+   It is a **fail-fast gate**: when the contract is broken the pipeline stops here, so the checks
+   below never fail with an unreadable crash.
+2. **Defaults**
+   ([`assert_class_defaults`](../asserts/README_ASSERTS_CLASS.md#assert_class_defaults)). An
+   instance built without arguments mirrors the metadata declared on the class body. This instance
+   is what the orchestrator returns.
+3. **Constructor**
+   ([`assert_class_constructor`](../asserts/README_ASSERTS_CLASS.md#assert_class_constructor)).
+   *Only with `deep_check=True`.* A full reference set goes into `__init__`, the instance has to
+   hold exactly that, and the name and the message have to appear in `str(exc)`.
+4. **Public interface**
+   ([`assert_class_interface`](../asserts/README_ASSERTS_CLASS.md#assert_class_interface)). *Only
+   with `deep_check=True`.* `str`, `repr`, `to_dict`, `to_debug_dict` and `to_json` give the right
+   types.
+
+The code of each step is in the card of the check, and the whole pipeline is the code under *Under
+the hood* above.
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+### Practical usage
+
+A test file for one exception class: one line audits the structure, and your own tests stay free for
+what only you know,
+such as how the message reads.
+
+```python
+from simplibs.exception import SimpleError
+from simplibs.exception.testing import assert_exception_class
+
+
+class QuotaError(SimpleError):
+    error_name = "QUOTA_ERROR"
+    label = "quota"
+
+
+def test_quota_error_contract(subtests):
+    assert_exception_class(subtests, QuotaError, verbose=False)
+
+
+def test_str_contains_the_rendered_message():
+    err = QuotaError(problem="the quota is used up")
     text = str(err)
-    assert "INTERNAL ERROR" in text
-    assert "my-label" in text
-    assert "something broke" in text
-
-def test_skips_validation_and_never_crashes_on_bad_types():
-    """Custom Test: Verifying that the internal error ignores invalid parameter types without crashing."""
-    err = SimpleExceptionInternalError(label=12345)  # type: ignore
-    assert "12345" in str(err)
+    assert "QUOTA_ERROR" in text
+    assert "the quota is used up" in text
 ```
 
-[▲ Back to Top](#-assert_exception_class)
+[▲ Back to top](#-table-of-contents)
 
 ---
 
-## 📊 Terminal Output Comparison
+### Console output
 
-The `verbose` configuration completely transforms how pytest visualizes compliance steps 
-in your terminal, letting you swap between granular tracing and high-level summaries.
-
-### Active Verbose Mode (`verbose=True`)
-
-Ideal during development and debugging of new exception definitions — pinpoints 
-the exact assertion step that failed.
+The `verbose` switch changes what pytest shows. With `verbose=True` (the default; best while you
+write a new exception) every
+check is a subtest and a failure points to the exact step:
 
 ```text
-tests/test_internal_error.py::test_internal_error_basic_contract SUBPASSED[test_class_inheritance::test_base_exception_inheritance]
-tests/test_internal_error.py::test_internal_error_basic_contract SUBPASSED[test_class_inheritance::test_simple_exception_data_inheritance]
-tests/test_internal_error.py::test_internal_error_basic_contract SUBPASSED[test_class_defaults::test_error_name]
-tests/test_internal_error.py::test_internal_error_basic_contract SUBPASSED[test_class_interface::test_str]
-tests/test_internal_error.py::test_internal_error_basic_contract SUBPASSED[test_class_interface::test_repr]
-tests/test_internal_error.py::test_internal_error_basic_contract SUBPASSED[test_class_interface::test_to_dict]
-tests/test_internal_error.py::test_internal_error_basic_contract SUBPASSED[test_class_interface::test_to_debug_dict]
-tests/test_internal_error.py::test_internal_error_basic_contract SUBPASSED[test_class_interface::test_to_json]
-tests/test_internal_error.py::test_internal_error_basic_contract PASSED
-tests/test_internal_error.py::test_str_contains_rendered_pretty_message PASSED
-tests/test_internal_error.py::test_skips_validation_and_never_crashes_on_bad_types PASSED
+test_quota.py::test_quota_error_contract SUBPASSED[test_class_inheritance::test_base_exception_inheritance]
+test_quota.py::test_quota_error_contract SUBPASSED[test_class_inheritance::test_simple_exception_data_inheritance]
+test_quota.py::test_quota_error_contract SUBPASSED[test_class_defaults::test_error_name]
+test_quota.py::test_quota_error_contract SUBPASSED[test_class_defaults::test_label]
+test_quota.py::test_quota_error_contract SUBPASSED[test_class_interface::test_str]
+test_quota.py::test_quota_error_contract SUBPASSED[test_class_interface::test_repr]
+test_quota.py::test_quota_error_contract SUBPASSED[test_class_interface::test_to_dict]
+test_quota.py::test_quota_error_contract SUBPASSED[test_class_interface::test_to_debug_dict]
+test_quota.py::test_quota_error_contract SUBPASSED[test_class_interface::test_to_json]
+test_quota.py::test_quota_error_contract PASSED
+test_quota.py::test_str_contains_the_rendered_message PASSED
 ```
 
-### Silent Mode (`verbose=False`)
-
-Ideal for standard continuous integration passes — keeps execution lines tidy and focused.
+With `verbose=False` (a quiet CI run) the same audit is one line:
 
 ```text
-tests/test_internal_error.py::test_internal_error_basic_contract PASSED
-tests/test_internal_error.py::test_str_contains_rendered_pretty_message PASSED
-tests/test_internal_error.py::test_skips_validation_and_never_crashes_on_bad_types PASSED
+test_quota.py::test_quota_error_contract PASSED
+test_quota.py::test_str_contains_the_rendered_message PASSED
 ```
 
-[▲ Back to Top](#-assert_exception_class)
+[▲ Back to top](#-table-of-contents)
 
 ---
 
-[⬅️ Back to README_TESTING](../README_TESTING.md)  
-[⬅️ Back to README](../../../README.md)
+### Errors of this package
+
+The checks raise a plain `AssertionError` with a message that names what was expected and what was
+found; they do not use the `assert` statement, so they keep working under `python -O`. Importing
+`simplibs.exception.testing` without pytest 9 raises a `DependencyError` that says what to install.
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+[⬅️ Back to main README](../../../README.md#-testing--test-your-own-errors)
+[⬅️ Back to README_TESTING](../README_TESTING.md)

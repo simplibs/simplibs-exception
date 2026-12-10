@@ -23,7 +23,7 @@ def test_string_fast_path_standard_mode():
 
 def test_string_fast_path_log_mode():
     """Validates the Primitive String Fast-Path under Log Mode, ensuring fast repr encapsulation directly from raw string."""
-    assert print_context("single line", _log_mode=True) == "context='single line'"
+    assert print_context("single line", _log_mode=True) == 'context="single line"'
 
 
 def test_single_item_tuple_standard_mode():
@@ -50,10 +50,10 @@ def test_multi_item_tuple_oneline_mode_inlines_with_spaces():
 def test_multi_item_tuple_log_mode_flattens():
     """
     Verifies Log Mode row safety: multi-line collections must flatten into a single 
-    space-delimited string token encapsulated securely inside repr quotes.
+    space-delimited string token, double-quoted as a valid logfmt value.
     """
     result = print_context(("first", "second"), _log_mode=True)
-    assert result == "context='first second'"
+    assert result == 'context="first second"'
 
 
 def test_custom_prefix_is_respected():

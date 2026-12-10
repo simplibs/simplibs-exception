@@ -1,53 +1,112 @@
-# 🧩 `raise_location_offset`
+# 🧩 `exception/tools/raise_location_offset`
 
-**Declarative Stack-Frame Calibration Decorator**
+**A decorator that makes an error point at the caller instead of at the helper.**
 
----
+A helper that checks its arguments raises from inside itself, so the traceback ends at the helper's own `raise`
+line, a place the person calling it never wrote. `raise_location_offset` catches what the helper raises and
+raises it again, so that the report points to the line that **called** the helper.
 
-## 🏷️ Purpose of the Utility
+```python
+from simplibs.exception import SimpleException
+from simplibs.exception.tools import raise_location_offset
 
-In modular software architectures, helper validation functions, gateway assertions, 
-or utility wrappers frequently perform runtime parameter checks. 
-When one of these checks fails and raises an exception, the traceback naturally points 
-to the line *inside* the helper function where the error was originally thrown.
+@raise_location_offset(offset=1)
+def assert_positive(n):
+    if n <= 0:
+        raise SimpleException(value=n, label="number", expected="a value above 0")
 
-To an integration developer, this internal location is unhelpful noise. 
-What they actually need to see is the exact line in *their own application code* 
-where they invoked your helper.
+assert_positive(-10)    # -> raises: the report points at this line, not into the helper
+```
 
-The `raise_location_offset` decorator automates this stack-frame shifting. 
-By decorating your utility functions, you automatically intercept any bubbling exceptions 
-and cleanly re-target them so that the terminal error report points directly to the caller.
+## A note on what `offset` means
 
----
+The exception remembers the chain of relevant frames from the moment it was created (see
+[README_DATA](../README_DATA.md)). The decorator moves `offset` frames further along that chain: `offset=1`
+points to the function that called the decorated helper, `offset=2` to its caller, and so on; beyond the end of
+the chain the outermost relevant frame is used. It is meant for helpers that live in **your own code**: a helper
+inside a hidden simplibs library does not need it, because the library's frames are already skipped and the
+location already is the caller.
 
-## ⚙️ Architectural Principles
+## A note on what it does *not* touch
 
-* **AOP-Style Decoupling:** 
-Implements a declarative Aspect-Oriented Programming (AOP) wrapper. 
-It cleanly isolates your core validation logic from stack-frame tracking concerns.
-* **Metadata Preservation:** 
-Uses `functools.wraps` to ensure the decorated function preserves its original signature, 
-docstrings, name, and type annotations, keeping static analyzers and IDEs fully aligned.
-* **Duck-Typed Boundary Isolation:** 
-Leverages runtime duck-typing to check for `with_location_offset` on any caught exception, 
-eliminating direct imports of concrete exception classes.
-* **Clean Traceback Context:** 
-For both custom and native Python exceptions, the decorator raises the error 
-using the `raise ... from None` syntax. This prevents Python from compounding 
-local decorator frame contexts, leaving you with a pristine terminal report.
+Only an `Exception` is caught. `KeyboardInterrupt`, `SystemExit` and the other exceptions that do not derive
+from `Exception` pass through unchanged: an interrupt must never be raised again from a wrapper.
 
 ---
 
-## 📄 Complete Function Implementation
+## 🧭 Table of Contents
 
-The implementation is designed to be elegant, clean, and highly resilient:
+* [`raise_location_offset`](#raise_location_offset)
+* [Why it is built this way](#why-it-is-built-this-way)
+* [Under the hood](#under-the-hood)
+* [Practical usage](#practical-usage)
+* [Errors of this decorator](#errors-of-this-decorator)
+
+[⬅️ Back to main README](../../README.md#-tools--small-helpers-for-errors)
+
+---
+
+### `raise_location_offset`
+
+Decorates a function so that every exception it raises is raised again with its reported location moved out of
+the function, to its caller.
+
+**Parameters:**
+* `offset` (*int*, default `1`): The number of relevant frames the reported location moves along the chain.
+  `1` points to the caller of the decorated function.
+
+**Returns:**
+* `Callable[[Callable[..., Any]], Callable[..., Any]]`: A decorator. The decorated function keeps its name,
+  signature, docstring and annotations (`functools.wraps`).
+
+**Raises:**
+* Nothing of its own. An exception that has a `with_location_offset` method (a `SimpleException`) is raised
+  again as a copy with the offset applied; any other `Exception` (`ValueError`, `KeyError`, ...) is raised
+  again untouched.
+
+**Example usage:**
+```python
+from simplibs.exception.tools import raise_location_offset
+
+@raise_location_offset()                 # the default offset: 1
+def check(n): ...
+
+@raise_location_offset(offset=2)         # one frame further, for a helper called by a helper
+def check_deep(n): ...
+
+check_deep.__name__                      # -> 'check_deep'
+```
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+### Why it is built this way
+
+* **The validation stays clean.** The decorator is a wrapper around the function, so the code that validates does
+  not also have to know about stack frames (an aspect-oriented split of the two concerns).
+* **The metadata is kept.** `functools.wraps` leaves the name, the docstring, the signature and the annotations as
+  they were, so editors and type checkers still see the real function.
+* **No import of a concrete exception class.** The decorator asks the caught exception whether it has
+  `with_location_offset` (duck typing). That keeps the package free of import loops, and any exception that
+  offers the method takes part.
+* **A shifted `SimpleException` keeps its link to the caught error.** It is raised with
+  `raise shifted from shifted.__cause__`: the decorator's own `except` block is not shown as a context, but a
+  caught exception passed as `exception=e` stays linked. (`from None` would wipe it.)
+* **Native exceptions pass through untouched.** A bare `raise` keeps the traceback, the explicit cause
+  (`raise ... from other`) and the implicit context exactly as the decorated function produced them, and the
+  wrapper appears in the traceback once.
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+### Under the hood
 
 ```python
 def raise_location_offset(
     offset: int = 1
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-    """Decorator that catches an exception and adds a location offset before re-raising."""
 
     # 1. Define the decorator boundary layer receiving the target function blueprint
     def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
@@ -63,12 +122,15 @@ def raise_location_offset(
 
                 # 2.2 Evaluate via runtime duck-typing whether the exception supports frame shifting
                 if hasattr(e, "with_location_offset"):
-                    # 2.3 Add relative offset and re-raise suppressing local execution context
-                    raise e.with_location_offset(offset) from None
+                    # 2.3 Add relative offset and re-raise suppressing the local execution context, but keep
+                    # the caught-exception link the clone carries (`from None` would silently wipe it)
+                    shifted = e.with_location_offset(offset)
+                    raise shifted from shifted.__cause__
 
-                # 2.4 Resilient fallback for native standard exceptions (e.g. ValueError).
-                # Using 'from None' isolates the original traceback graph from being overwritten.
-                raise e from None
+                # 2.4 Native standard exceptions (e.g. ValueError) pass through untouched. A bare `raise` keeps the
+                # traceback, the explicit `__cause__` and the implicit `__context__` exactly as Python reports them
+                # (`raise e from None` would wipe a `raise ... from other` made inside the decorated function).
+                raise
 
         # Return the configured wrapper
         return wrapper
@@ -77,52 +139,68 @@ def raise_location_offset(
     return decorator
 ```
 
-[🔼 Back to Top](#-raise_location_offset)
+> 💡 To shift the location of **one** exception inside an `except` block, and not of a whole function, the
+> sibling [`raise_with_location_offset`](README_RAISE_WITH_LOCATION_OFFSET.md) does it in a single call.
+
+[▲ Back to top](#-table-of-contents)
 
 ---
 
-## 🔍 Practical Usage Example
+### Practical usage
 
-The following scenario illustrates how the decorator simplifies error reporting for utility functions.
-
-### ❌ Without `raise_location_offset` (Standard Behavior)
+**Without the decorator**, the report points into the helper:
 
 ```python
 from simplibs.exception import SimpleException
 
-def assert_positive_number(n: int):
+def assert_positive(n):
     if n <= 0:
-        raise SimpleException(
-            value=n,
-            label="number",
-            expected="a value strictly greater than 0"
-        )
+        raise SimpleException(value=n, label="number", expected="a value above 0")
 
-# Client code (where you consume the utility)
-assert_positive_number(-10)  # 💥 Traceback points to "raise SimpleException" inside the helper!
+def handler():
+    assert_positive(-10)
+
+try:
+    handler()
+except SimpleException as error:
+    caught = error
+
+caught.caller_info["function"]    # -> 'assert_positive'
 ```
 
-### ✔️ With `raise_location_offset` (Clean Caller-Site Target)
+**With the decorator**, the same code reports the function that called the helper:
 
 ```python
 from simplibs.exception import SimpleException
 from simplibs.exception.tools import raise_location_offset
 
 @raise_location_offset(offset=1)
-def assert_positive_number(n: int):
+def assert_positive(n):
     if n <= 0:
-        raise SimpleException(
-            value=n,
-            label="number",
-            expected="a value strictly greater than 0"
-        )
+        raise SimpleException(value=n, label="number", expected="a value above 0")
 
-# Client code (where you consume the utility)
-assert_positive_number(-10)  # 🎉 Traceback points directly to this line!
+def handler():
+    assert_positive(-10)
+
+try:
+    handler()
+except SimpleException as error:
+    caught = error
+
+caught.caller_info["function"]    # -> 'handler'
 ```
 
-[🔼 Back to Top](#-raise_location_offset)
+[▲ Back to top](#-table-of-contents)
 
 ---
 
-[⬅️ Back to README](../../README.md)
+### Errors of this decorator
+
+It raises **no cards of its own**: whatever the decorated function raises is what the caller receives, with the
+location moved when the exception supports it.
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+[⬅️ Back to main README](../../README.md#-tools--small-helpers-for-errors)

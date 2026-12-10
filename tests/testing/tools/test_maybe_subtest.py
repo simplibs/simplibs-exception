@@ -1,5 +1,5 @@
 """
-Tests for maybe_subtest — conditional pytest-subtests routing and execution paths.
+Tests for maybe_subtest — conditional subtests routing and execution paths.
 """
 import pytest
 from typing import Any
@@ -16,7 +16,7 @@ class SubtestContextMock:
 
 
 class SubtestSpy:
-    """Mock mirroring pytest-subtests fixture manager to verify execution lanes."""
+    """Mock mirroring the pytest `subtests` fixture manager to verify execution lanes."""
     def __init__(self) -> None:
         self.called_with_name: str | None = None
         self.context_yielded = False

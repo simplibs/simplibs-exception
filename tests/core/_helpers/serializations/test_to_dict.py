@@ -77,7 +77,6 @@ def test_dictionary_mapping_completeness_guard():
     ignored_config_fields = {
         "oneline",
         "exception",
-        "intercepted_exception",
         "get_location",
         "skip_locations",
     }

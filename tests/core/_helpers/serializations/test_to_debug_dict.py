@@ -29,20 +29,36 @@ def test_caller_info_omitted_when_location_disabled():
     assert "caller_info" not in result
 
 
-def test_intercepted_exception_included_when_set():
-    """Verifies that an active, captured foreign exception footprint is explicitly embedded into the diagnostic dictionary."""
-    data = SimpleExceptionData(label="x", intercepted_exception="ValueError: boom")
+def test_intercepted_exception_included_for_caught_instance():
+    """Verifies that a caught exception instance is summarized as 'ClassName: message' in the diagnostic dictionary."""
+    data = SimpleExceptionData(label="x", exception=ValueError("boom"))
     result = to_debug_dict(data)
 
     assert result["intercepted_exception"] == "ValueError: boom"
 
 
-def test_intercepted_exception_omitted_when_falsy():
-    """Ensures that if no foreign exception was intercepted, the corresponding telemetry key is omitted."""
+def test_intercepted_exception_omitted_when_nothing_was_caught():
+    """Ensures that without a caught exception instance the corresponding telemetry key is omitted."""
     data = SimpleExceptionData(label="x")
     result = to_debug_dict(data)
 
     assert "intercepted_exception" not in result
+
+
+def test_intercepted_exception_omitted_for_bare_exception_class():
+    """A bare exception class only drives MRO injection; it is not an intercepted failure."""
+    data = SimpleExceptionData(label="x", exception=ValueError)
+    result = to_debug_dict(data)
+
+    assert "intercepted_exception" not in result
+
+
+def test_intercepted_exception_computed_on_live_exception():
+    """End-to-end: a SimpleException built from a caught instance reports it in the debug snapshot."""
+    err = SimpleException("boom", exception=KeyError("k"), get_location=False)
+    result = to_debug_dict(err)
+
+    assert result["intercepted_exception"].startswith("KeyError:")
 
 
 def test_rendered_message_omitted_on_plain_data_object():
