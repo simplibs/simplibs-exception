@@ -12,9 +12,10 @@ def _type_matches(
     Handles:
         - Any                          -> always matches
         - X | Y / Union[X, Y]          -> matches if any member matches
-        - tuple[str, ...], list[X]...  -> checked only against the origin
-                                           container (e.g. tuple), not the
-                                           inner element types
+        - tuple[X, ...] / tuple[X, Y]  -> the tuple AND every element against
+                                           its member type
+        - list[X], dict[K, V]...       -> checked only against the origin
+                                           container, not the inner types
         - plain types                  -> standard isinstance check
     """
 
@@ -33,7 +34,17 @@ def _type_matches(
                 for arg in get_args(typ)
             )
 
-        # 2.2 Check a simple parameterized type against its origin container
+        # 2.2 A tuple is checked together with its elements: `problem = ("ok", 1)` must not pass as `tuple[str, ...]`
+        if origin is tuple:
+            if not isinstance(value, tuple):
+                return False
+            args = get_args(typ)
+            if len(args) == 2 and args[1] is Ellipsis:
+                return all(_type_matches(item, args[0]) for item in value)
+            # `tuple[()]` has no args at all; a fixed shape such as `tuple[str, int]` must match item by item
+            return len(args) == len(value) and all(_type_matches(item, arg) for item, arg in zip(value, args, strict=True))
+
+        # 2.3 Check any other parameterized type against its origin container only
         # noinspection PyTypeChecker
         return isinstance(value, origin)
 
@@ -80,16 +91,18 @@ them matches. This is what makes `str | UnsetType` actually validate `str`
 what a naive `get_origin(typ) is None` guard used to do before this function
 existed).
 
-#### Step 2.2 — other parameterized generics
-For anything else with a non-`None` origin (`tuple[str, ...]`, `list[int]`,
-etc.), only the origin container is checked — `isinstance(value, tuple)`,
-not "is every element inside a str?". This is a deliberate boundary, not an
-oversight: validating element types would require another layer of recursion
-(iterate the container, check each element, decide how to report a failure
-at a given index) for marginal benefit, especially since fields like
-`how_to_fix: tuple[str, ...]` already pass through their own
-`_process_how_to_fix_param` normalisation at `__init__` time. This function
-confirms *shape* (right container type), not *deep content*.
+#### Step 2.2 — tuples
+A `tuple[X, ...]` is checked as a whole: the value must be a tuple and every element must match `X` (recursively, so
+`tuple[type[Exception] | Exception, ...]` works). A fixed shape such as `tuple[str, int]` must also have the same
+length. This closes a gap of the subclass guard: `problem = ("ok", 1)` used to pass the declaration (only the container
+was checked) and then crashed with a `TypeError` at the first instantiation, which is exactly the late failure the
+guard exists to prevent. `tuple[()]` (no args) accepts only the empty tuple.
+
+#### Step 2.3 — other parameterized generics
+For anything else with a non-`None` origin (`list[int]`, `type[Exception]`, `dict[...]`), only the origin container is
+checked — `isinstance(value, list)`, not "is every element an int?". This is a deliberate boundary: no field of
+`SimpleExceptionData` uses such a type with content that could be mistyped in a subclass, and `type[Exception]` can
+only be checked as "is a class" anyway. The function confirms *shape*, and for tuples also the *elements*.
 
 `# noinspection PyTypeChecker` suppresses a static-analysis warning on this
 line — `origin` is typed as `type | None` from `get_origin`'s signature, but

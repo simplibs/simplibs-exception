@@ -25,10 +25,12 @@ def to_debug_dict(
     # (a bare exception class carries no message and is not an "intercepted" failure)
     # Imported at call time: a top-level import would close an import cycle (Data -> serializations -> lifecycle -> Data)
     from ..lifecycle.init_utils.find_caught_exception import find_caught_exception
+    # The text of a caught exception is user data: a failing `__str__` must not break the snapshot
+    from ....modes.printers.safe_text import safe_text
 
     intercepted = find_caught_exception(getattr(self, "exception", None))
     if intercepted is not None:
-        result["intercepted_exception"] = f"{type(intercepted).__name__}: {intercepted}"
+        result["intercepted_exception"] = f"{type(intercepted).__name__}: {safe_text(intercepted)}"
 
     # 4. Inject the absolute compiled console layout output representation string
     # (Safe-guarding via getattr in case serialization executes pre-initialization)

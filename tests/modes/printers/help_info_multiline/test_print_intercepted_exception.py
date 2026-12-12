@@ -92,3 +92,28 @@ def test_tuple_without_an_instance_prints_nothing():
     """Only classes: nothing was intercepted."""
     assert print_intercepted_exception((KeyError, ValueError)) is None
     assert print_intercepted_exception(()) is None
+
+
+def test_a_caught_exception_whose_str_raises_does_not_break_the_report():
+    """The message of a third-party exception is user data: a failing `__str__` becomes a marker, not a new error."""
+    class BrokenStr(Exception):
+        def __str__(self):
+            raise RuntimeError("str exploded")
+
+    result = print_intercepted_exception(BrokenStr())
+
+    assert result == "Intercepted exception (BrokenStr):\n    <str() of BrokenStr failed: RuntimeError>"
+
+
+def test_an_exception_that_is_falsy_is_still_reported():
+    """A caught exception whose class defines `__bool__` as False (or a raising one) must not be skipped or crash."""
+    class Falsy(Exception):
+        def __bool__(self):
+            return False
+
+    class BoolRaises(Exception):
+        def __bool__(self):
+            raise RuntimeError("no truth for you")
+
+    assert print_intercepted_exception(Falsy("x")) == "Intercepted exception (Falsy):\n    x"
+    assert print_intercepted_exception(BoolRaises("y")) == "Intercepted exception (BoolRaises):\n    y"

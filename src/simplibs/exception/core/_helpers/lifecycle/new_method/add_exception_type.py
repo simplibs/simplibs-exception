@@ -76,7 +76,7 @@ def add_exception_type(
                 expected="exception types that can share one class hierarchy with the raised class",
                 problem=(
                     f"{cls.__name__} cannot be combined with "
-                    f"{', '.join(item.__name__ for item in types)}: {error}"
+                    f"{', '.join(item.__name__ for item in types)}."
                 ),
                 how_to_fix=(
                     "Pass fewer exception types, or only types that derive from plain Exception.",
@@ -84,7 +84,9 @@ def add_exception_type(
                     "cannot be mixed in one class.",
                     "Per-library marker classes should be declared as: class MyLibraryError(Exception): pass",
                 ),
-            )
+                # The original `TypeError` is shown as the intercepted exception in the message ...
+                exception=error,
+            ) from error  # ... and is the explicit `__cause__`, so tracebacks say "direct cause", not "during handling"
 
     # 5. Return the finalized runtime class from the cache
     # noinspection PyTypeChecker

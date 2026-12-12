@@ -78,6 +78,7 @@ is `print_intro`.
 * [`print_how_to_fix`](#print_how_to_fix)
 * [`print_intercepted_exception`](#print_intercepted_exception)
 * [`logfmt_value`](#logfmt_value)
+* [`safe_text`](#safe_text)
 * [`DOUBLE_LINE`](#double_line)
 * [`SINGLE_LINE`](#single_line)
 * [`EMPTY_PREFIX`](#empty_prefix)
@@ -314,7 +315,7 @@ def print_value_with_type(
 
     # 2. Extract the display text: standard mode shows repr (with quotes); log mode shows the raw text of a str
     # (the quotes would be a second layer on top of logfmt quoting) and repr for everything else
-    repr_str = value if (_log_mode and isinstance(value, str)) else repr(value)
+    repr_str = value if (_log_mode and isinstance(value, str)) else safe_text(value, as_repr=True)
 
     # 3. Fallback to global application configuration if local override is omitted
     if max_length is None:
@@ -342,6 +343,9 @@ def print_value_with_type(
 
 💡 In log mode a `str` is written as its raw text and any other value as its `repr`, so the quotes of
 a string are not quoted a second time.
+
+💡 The `repr` is taken through [`safe_text`](#safe_text): an object whose `__repr__` raises is shown as
+`<repr() of TypeName failed: ErrorName>` instead of making the whole error fail.
 
 [▲ Back to top](#-table-of-contents)
 
@@ -735,7 +739,10 @@ def print_how_to_fix(
 ---
 ### `print_intercepted_exception`
 
-Renders the exception that was caught in a `try`/`except` block and passed as `exception=e`.
+Renders the exception that was caught in a `try`/`except` block and passed as `exception=e`. Its text is taken
+through [`safe_text`](#safe_text), so a caught exception whose `__str__` raises is shown as
+`<str() of TypeName failed: ErrorName>` instead of breaking the report. An exception that is falsy (a class that
+defines `__bool__` or `__len__`) is rendered like any other.
 
 **Parameters:**
 * `exception` (*Any*): The caught exception. Only an exception instance is rendered; a class, or
@@ -785,11 +792,11 @@ def print_intercepted_exception(
         exception = next((item for item in exception if isinstance(item, Exception)), None)
 
     # 2. Type Guard: Only process active, caught instances of an Exception
-    if not exception or not isinstance(exception, Exception):
+    if not isinstance(exception, Exception):
         return None
 
     err_type = exception.__class__.__name__
-    err_msg = str(exception).strip()
+    err_msg = safe_text(exception).strip()
 
     # 3. LOG MODE: Emit the exception class type and, when there is one, its message flattened to a single line
     # (the root cause is the most useful piece of a log record; logfmt quoting keeps the row intact)
@@ -853,6 +860,49 @@ def logfmt_value(text: str) -> str:
 
 💡 `repr()` is not a substitute: it uses single quotes, which logfmt parsers do not recognize, so a
 value with a space is split into several wrong tokens.
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+### `safe_text`
+
+Turns any object into text with `str()` or `repr()` and never raises. Use it in a printer of your own for
+everything that belongs to the user (the inspected value, the text of a caught exception): the message of an exception
+is built inside its constructor, so a `__repr__` that raises would replace the real error with an unrelated one.
+
+**Parameters:**
+* `value` (*Any*): Any object.
+* `as_repr` (*bool*, keyword-only, default `False`): `True` for `repr(value)`, `False` for `str(value)`.
+
+**Returns:**
+* `str`: The text; when the conversion fails (it raises, or returns something that is not a string), the marker
+  `<repr() of TypeName failed: ErrorName>` (or `<str() of ...>`).
+
+**Raises:**
+* Nothing. Only `Exception` is caught: `KeyboardInterrupt` and `SystemExit` still propagate.
+
+**Example usage:**
+```python
+from simplibs.exception.modes.printers import safe_text
+
+class Broken:
+    def __repr__(self):
+        raise RuntimeError("boom")
+
+safe_text(42)                       # -> '42'
+safe_text("text", as_repr=True)     # -> "'text'"
+safe_text(Broken(), as_repr=True)   # -> '<repr() of Broken failed: RuntimeError>'
+```
+
+**Under the hood:**
+```python
+def safe_text(value: Any, *, as_repr: bool = False) -> str:
+    try:
+        return repr(value) if as_repr else str(value)
+    except Exception as error:
+        return f"<{'repr' if as_repr else 'str'}() of {type(value).__name__} failed: {type(error).__name__}>"
+```
 
 [▲ Back to top](#-table-of-contents)
 

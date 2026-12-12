@@ -3,7 +3,6 @@ import fnmatch
 import importlib
 from pathlib import Path
 
-import pytest
 
 PACKAGE_NAME = "exception"  # the part after `simplibs.`, filled in by the generator
 
@@ -12,10 +11,20 @@ package = importlib.import_module(f"simplibs.{PACKAGE_NAME}")
 PACKAGE = Path(package.__file__).parent
 TESTS = Path(__file__).parent
 
-# Every layer looks only at the layers before it (to the left). The folders of this library are not layers: `core` and `modes`
-# import each other (core takes the default mode, a mode raises the internal errors of core), so the list stays empty. The layer
-# test is then skipped, with a reason, and the general tests below still run.
-LAYERS: list[str] = []
+# Every layer looks only at the layers before it (to the left). `modes` sits below `core`: the core builds its message
+# through a mode (`core` -> `modes`, the allowed direction). Two imports go the other way, from a mode up into `core`; they are
+# listed below with their reason, so that every NEW upward import fails this test instead of silently growing the cycle.
+LAYERS: list[str] = ["protocols", "modes", "core", "exceptions", "tools", "testing"]
+
+# The only imports that go up the layers: (importing file, imported module relative to the package) -> why it is accepted.
+ALLOWED_UPWARD: dict[tuple[str, str], str] = {
+    ("modes/base_class/ModeBase.py", "core._helpers.internal_exceptions"): (
+        "a mode that gets invalid data raises `SimpleExceptionModeError`, the library's own error card"
+    ),
+    ("modes/printers/exception_info/print_value_with_type.py", "core.SimpleExceptionSettings"): (
+        "the printer reads `VALUE_TRUNCATION_LENGTH` (a lazy import, inside the function)"
+    ),
+}
 
 ROOT_FILES = {"__init__.py", "__main__.py"}
 
@@ -79,9 +88,9 @@ def test_the_package_was_found() -> None:
     assert len(_sources()) > 1
 
 
-@pytest.mark.skipif(not LAYERS, reason="This library's folders are not layers (LAYERS is empty).")
-def test_every_layer_looks_only_at_the_layers_to_its_left() -> None:
-    problems: list[str] = []
+def _upward_imports() -> dict[tuple[str, str], str]:
+    # Every import that goes from a lower layer up to a higher one: (file, imported module) -> a readable message.
+    found: dict[tuple[str, str], str] = {}
     for path in _sources():
         relative = _relative(path)
         if relative in ROOT_FILES:
@@ -90,14 +99,28 @@ def test_every_layer_looks_only_at_the_layers_to_its_left() -> None:
         assert own in LAYERS, f"{relative}: its folder is not a known layer"
         for target in _imported_modules(path, _parse(path)):
             if len(target) < 3:
-                problems.append(f"{relative}: imports the package root ({'.'.join(target)})")
+                found[(relative, ".".join(target))] = f"{relative}: imports the package root ({'.'.join(target)})"
                 continue
             layer = target[2]
+            relative_target = ".".join(target[2:])
             if layer not in LAYERS:
-                problems.append(f"{relative}: imports {'.'.join(target)}, which is not a known layer")
+                found[(relative, relative_target)] = f"{relative}: imports {'.'.join(target)}, which is not a known layer"
             elif LAYERS.index(layer) > LAYERS.index(own):
-                problems.append(f"{relative}: layer '{own}' imports from the higher layer '{layer}' ({'.'.join(target)})")
+                found[(relative, relative_target)] = (
+                    f"{relative}: layer '{own}' imports from the higher layer '{layer}' ({'.'.join(target)})"
+                )
+    return found
+
+
+def test_every_layer_looks_only_at_the_layers_to_its_left() -> None:
+    problems = [message for key, message in _upward_imports().items() if key not in ALLOWED_UPWARD]
     assert problems == []
+
+
+def test_the_allowed_upward_imports_are_still_in_use() -> None:
+    # An exception that no longer matches a real import is dead weight: remove it, so the list stays an honest picture.
+    stale = sorted(f"{file} -> {module}" for file, module in ALLOWED_UPWARD if (file, module) not in _upward_imports())
+    assert stale == []
 
 
 def test_every_file_is_named_after_the_thing_it_defines() -> None:

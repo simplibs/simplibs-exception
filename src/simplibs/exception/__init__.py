@@ -87,7 +87,7 @@ while keeping internal processing matrices completely encapsulated.
 
 ### 1. Core Infrastructure
 - `SimpleException`: The primary exceptions foundation designed to be caught or raised directly.
-- `SimpleExceptionData`: The frozen data container carrying the complete state context of a captured failure, optimized for read-only extension pipelines.
+- `SimpleExceptionData`: The plain (mutable, identity-compared) dataclass carrying the complete state of a captured failure; the base of `SimpleException`, usable on its own for read-only pipelines.
 - `SimpleExceptionSettings`: Global configuration registry managing framework behavior, color schemas, and truncation boundaries.
 
 ### 2. Render Singletons & Formatting Foundations

@@ -266,3 +266,16 @@ def test_an_unchanged_class_has_no_recipe():
 
     assert "_dynamic_host" not in Host.__dict__
     assert add_exception_type(Host) is Host
+
+
+def test_the_original_type_error_is_the_explicit_cause_of_the_internal_error():
+    """The failure is chained with `raise ... from`, not left as an implicit `During handling...` context."""
+    class Base:
+        pass
+
+    with pytest.raises(SimpleExceptionInternalError) as info:
+        add_exception_type(Base, exception=(OSError, UnicodeDecodeError))
+
+    assert isinstance(info.value.__cause__, TypeError)
+    assert "Intercepted exception (TypeError)" in str(info.value)
+    assert info.value.__suppress_context__ is True

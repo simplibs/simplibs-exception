@@ -92,3 +92,13 @@ def test_log_mode_string_with_quotes_and_newlines_is_escaped():
     result = print_value_with_type('say "hi"\nbye', _log_mode=True)
 
     assert result == 'value="say \\"hi\\"\\nbye" type=str'
+
+
+def test_a_value_with_a_raising_repr_is_shown_as_a_marker():
+    """The inspected value is user data: a failing `__repr__` must not replace the real error with its own."""
+    class Broken:
+        def __repr__(self):
+            raise RuntimeError("repr exploded")
+
+    assert print_value_with_type(Broken()) == "Got:       <repr() of Broken failed: RuntimeError> (Broken)"
+    assert print_value_with_type(Broken(), _log_mode=True) == 'value="<repr() of Broken failed: RuntimeError>" type=Broken'

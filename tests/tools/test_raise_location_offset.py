@@ -184,3 +184,76 @@ def test_decorator_keeps_the_caught_exception_link():
 
     assert isinstance(info.value.__cause__, ValueError)
     assert info.value.__suppress_context__ is True
+
+
+# -----------------------------------------------------------------------------
+# Coroutine functions
+# -----------------------------------------------------------------------------
+
+import asyncio
+import inspect
+
+
+def test_an_async_function_stays_a_coroutine_function():
+    """The wrapper of a coroutine function must itself be one, so frameworks still await it."""
+    @raise_location_offset()
+    async def work():
+        return 1
+
+    assert inspect.iscoroutinefunction(work)
+    assert asyncio.run(work()) == 1
+
+
+def test_the_offset_is_applied_to_an_error_raised_in_an_async_function():
+    """Regression: a plain wrapper returned the coroutine, so the error escaped later and the offset never applied."""
+    @raise_location_offset(offset=2)
+    async def fail():
+        raise _MockAwareError("trigger")
+
+    with pytest.raises(_MockAwareError) as exc:
+        asyncio.run(fail())
+
+    assert exc.value.offset_applied == 2
+
+
+def test_the_location_points_at_the_awaiting_coroutine():
+    """With a real SimpleException: the reported line is the `await`, not the line inside the decorated function."""
+    @raise_location_offset()
+    async def validate():
+        raise SimpleException("bad input")
+
+    async def handler():
+        await validate()
+
+    with pytest.raises(SimpleException) as exc:
+        asyncio.run(handler())
+
+    assert exc.value.caller_info["function"] == "handler"
+
+
+def test_a_plain_exception_passes_through_an_async_function_untouched():
+    """A native exception keeps its identity, and so does its explicit cause."""
+    cause = KeyError("k")
+
+    @raise_location_offset()
+    async def fail():
+        raise ValueError("native") from cause
+
+    with pytest.raises(ValueError) as exc:
+        asyncio.run(fail())
+
+    assert exc.value.__cause__ is cause
+
+
+def test_the_caught_exception_link_survives_the_shift_in_an_async_function():
+    """As in the synchronous wrapper: `raise shifted from shifted.__cause__` keeps the link."""
+    low = ConnectionError("low level")
+
+    @raise_location_offset()
+    async def fail():
+        raise SimpleException("high level", exception=low)
+
+    with pytest.raises(SimpleException) as exc:
+        asyncio.run(fail())
+
+    assert exc.value.__cause__ is low

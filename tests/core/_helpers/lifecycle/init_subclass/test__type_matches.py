@@ -43,14 +43,30 @@ def test_optional_none_matches():
     assert _type_matches(1, str | None) is False
 
 
-def test_parameterized_container_checks_origin_only():
-    """
-    Architectural Contract: Confirms that parameterized tuples evaluate their origin
-    container type only, intentionally avoiding deep element inspection for performance reasons.
-    """
+def test_a_tuple_is_checked_together_with_its_elements():
+    """A `tuple[str, ...]` accepts only tuples of strings: the late `TypeError` of `problem = ("ok", 1)` is caught early."""
     assert _type_matches(("a", "b"), tuple[str, ...]) is True
-    assert _type_matches((1, 2), tuple[str, ...]) is True  # Inner types are NOT verified by design
-    assert _type_matches(["a", "b"], tuple[str, ...]) is False  # Fails due to invalid origin type
+    assert _type_matches((), tuple[str, ...]) is True
+    assert _type_matches((1, 2), tuple[str, ...]) is False
+    assert _type_matches(("a", 1), tuple[str, ...]) is False
+    assert _type_matches(["a", "b"], tuple[str, ...]) is False  # not a tuple at all
+
+
+def test_the_elements_of_a_tuple_may_be_a_union():
+    """The element type is matched recursively, so `tuple[type[Exception] | Exception, ...]` works."""
+    annotation = tuple[type[Exception] | Exception, ...]
+
+    assert _type_matches((ValueError, KeyError("k")), annotation) is True
+    assert _type_matches((ValueError, "text"), annotation) is False
+
+
+def test_a_fixed_shape_tuple_must_match_item_by_item():
+    """`tuple[str, int]` needs the same length and a matching type at every position; `tuple[()]` only the empty tuple."""
+    assert _type_matches(("a", 1), tuple[str, int]) is True
+    assert _type_matches((1, "a"), tuple[str, int]) is False
+    assert _type_matches(("a",), tuple[str, int]) is False
+    assert _type_matches((), tuple[()]) is True
+    assert _type_matches(("a",), tuple[()]) is False
 
 
 def test_parameterized_list_checks_origin_only():

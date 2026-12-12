@@ -63,7 +63,7 @@ The dataclass that holds the state. Every field has a default, so it can be crea
 | `problem` | `str` / `tuple[str, ...]` | `None` | An explanation of what failed. A tuple gives several lines. |
 | `context` | `str` / `tuple[str, ...]` | `None` | Supplementary environment data (IP addresses, hashes, request IDs). |
 | `how_to_fix` | `str` / `tuple[str, ...]` | `None` | Actionable steps, formatted as a checklist. |
-| `get_location` | `int` / `bool` | `True` | The switch for the stack lookup, or the depth to use (an index into the frame chain). |
+| `get_location` | `int` / `bool` / `None` | `None` | The switch for the stack lookup, or the depth to use (an index into the frame chain). `None` = not set: while the object is created it becomes the default declared on the class, or else `SimpleExceptionSettings.GET_LOCATION`. A created object always holds an `int` or a `bool`. |
 | `skip_locations` | `tuple[str, ...]` | `()` | File path patterns or modules to filter out when the stack is scanned. |
 | `_location_frames` | `tuple[dict, ...]` | `UNSET` | A private slot with the chain of relevant frames (nearest first) behind `caller_info`. |
 | `oneline` | `bool` | `False` | A hint to output the exception as one flattened row. |
@@ -100,16 +100,16 @@ caching**.
 
 **The lifecycle of `caller_info`:**
 
-1. **Instantiation.** The field `_location_frames` starts as `UNSET`. For a `SimpleException` the first read of
-   `caller_info` happens while the message is rendered, i.e. **during construction**, so the stack is inspected
-   exactly once, at the moment the exception is created (not when it is raised or printed later).
-2. **First access.** The first read checks the configuration:
-   * If `get_location` is `False` (or `0`), the property returns `None` at once, without inspecting any frame and
-     without creating a chain.
-   * If `_location_frames` is `UNSET`, the engine runs the stack utility `collect_frames()`, which returns the
-     **chain of relevant frames, nearest first**.
+1. **Instantiation.** While the object is created (`SimpleException.__init__`, or `__post_init__` for bare data),
+   `get_location` and `skip_locations` are resolved: `get_location` from the call, then from a default declared on
+   the class, then from `SimpleExceptionSettings.GET_LOCATION`; `skip_locations` is merged with the blacklists of the
+   settings and of the system. The location is therefore always **where the object was created**, whoever reads
+   `caller_info` later and from wherever.
+2. **Collecting the chain.** Unless `get_location` is `False` (or `0`), the engine runs the stack utility
+   `collect_frames()` right then. It returns the **chain of relevant frames, nearest first**. A muted object never
+   inspects a frame and never creates a chain.
 3. **Storing the chain.** The chain (a tuple of dictionaries with `file`, `path`, `line` and `function`) is
-   written to `_location_frames`.
+   written to `_location_frames`. Reading `caller_info` only indexes into it.
 4. **Picking a frame.** `get_location` is an index into the chain (1 = the nearest relevant frame, 2 = its caller,
    ...). A value beyond the end of the chain resolves to the outermost relevant frame. Every read returns a fresh
    copy of the chosen dictionary, so callers cannot corrupt the stored chain.
@@ -128,9 +128,12 @@ handler().caller_info["function"]                    # -> 'handler'
 ParamError("x", get_location=False).caller_info      # -> None
 ```
 
-> 💡 The frames of the library are hidden by the blacklists that `SimpleException` merges when it is created. A
-> bare `SimpleExceptionData` does not merge them, so its `caller_info` can point into the library itself. Ask a
-> `SimpleException` for the location.
+> 💡 A bare `SimpleExceptionData` behaves like an exception here: it merges the same blacklists, follows
+> `SimpleExceptionSettings.GET_LOCATION` and captures the chain at creation. The price is one stack walk per object
+> (roughly 20 to 50 µs, depending on the depth of the stack, compared with about 1 µs without it), which an
+> exception pays as well. Pass `get_location=False` for data that is created in a hot loop and never shows a location.
+> (Before 1.3.0 bare data collected the chain at the first read, so the result depended on who read it first and
+> could point into the library.)
 
 [▲ Back to top](#-table-of-contents)
 
@@ -246,8 +249,11 @@ error.to_debug_dict()["intercepted_exception"].startswith("ValueError: ")    # -
 
 ### `to_json()`
 
-Converts the output of `to_dict()` to a compact JSON string without indentation. Non-primitive objects inside the
-state are turned into strings safely (`default=str`).
+Converts the output of `to_dict()` to a compact JSON string without indentation. The result is always valid JSON.
+An unknown object inside the state is turned into its `str()` (`default=str`). A `value` that JSON cannot write at
+all (a dictionary with non-string keys such as tuples, a self-referencing structure, `NaN` or `Infinity`) is written
+as its `repr()` text, as one string, instead of making the serializer raise; only `value` can hold such a thing, every
+other field is text.
 
 **Returns:**
 * `str`: A JSON document.
@@ -264,6 +270,9 @@ data = SimpleExceptionData(label="age", value=-5)
 
 json.loads(data.to_json())["value"]            # -> -5
 json.loads(data.to_json())["message"] is None  # -> True
+
+odd = SimpleExceptionData(value={(1, 2): "x"})     # tuple keys are not JSON
+json.loads(odd.to_json())["value"]             # -> "{(1, 2): 'x'}"  (the repr, not an exception)
 ```
 
 [▲ Back to top](#-table-of-contents)
@@ -272,7 +281,7 @@ json.loads(data.to_json())["message"] is None  # -> True
 
 ### Under the hood
 
-The real code of the state class, the frame collector and the two serializers:
+The real code of the state class, the frame collector and the serializers:
 
 ```python
 @dataclass(eq=False)
@@ -299,12 +308,29 @@ class SimpleExceptionData:
     how_to_fix: str | tuple[str, ...] | None = None
 
     # --- Location info ---
-    get_location: int | bool = True
+    get_location: int | bool | None = None
     skip_locations: tuple[str, ...] = ()
     _location_frames: tuple[dict[str, Any], ...] | UnsetType = UNSET
 
     # --- Single-line output ---
     oneline: bool = False
+
+    # -------------------------------------------------------------------------
+    # Initialization
+    # -------------------------------------------------------------------------
+
+    def __post_init__(self) -> None:
+        # Imported at call time: a top-level import would close an import cycle (the settings import the modes)
+        from ._helpers.lifecycle.init_utils.process_get_location import process_get_location
+        from ._helpers.lifecycle.init_utils.process_skip_locations import process_skip_locations
+
+        self.get_location = process_get_location(self, self.get_location)
+        self.skip_locations = process_skip_locations(self, self.skip_locations)
+        if self.get_location and self._location_frames is UNSET:
+            self._location_frames = collect_frames(
+                excluded_patterns=self.skip_locations,
+                depth=int(self.get_location),
+            )
 
     # -------------------------------------------------------------------------
     # Properties
@@ -316,7 +342,8 @@ class SimpleExceptionData:
         if not self.get_location:
             return None
 
-        # 2. Collect the frame chain only if it has never been collected
+        # 2. The chain exists already (captured in __post_init__ or __init__); it is collected here only when the
+        # object was created muted and `get_location` was switched on afterwards
         if self._location_frames is UNSET:
             self._location_frames = collect_frames(
                 excluded_patterns=self.skip_locations,
@@ -342,7 +369,20 @@ class SimpleExceptionData:
         return _to_debug_dict(self)
 
     def to_json(self: "SimpleExceptionDataProtocol") -> str:
-        return json.dumps(self.to_dict(), default=str)
+        return _to_json(self)
+```
+
+```python
+def to_json(self: "SimpleExceptionDataProtocol") -> str:
+    data = to_dict(self)
+    try:
+        return json.dumps(data, default=str, allow_nan=False)
+    except Exception:
+        from ....modes.printers.safe_text import safe_text   # lazy: core may import modes only at call time
+
+        if "value" in data:
+            data["value"] = safe_text(data["value"], as_repr=True)
+        return json.dumps(data, default=str)
 ```
 
 ```python

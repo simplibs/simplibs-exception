@@ -116,7 +116,8 @@ machinery (`simplibs.exception`) stays hidden either way.
 
 ### MESSAGE_MODE
 
-An instance of a presentation strategy satisfying `ModeBaseProtocol`. It governs the default layout
+An instance of a presentation strategy, i.e. of a class derived from `ModeBase` (the annotation uses
+`ModeBaseProtocol`, the validator requires `isinstance(value, ModeBase)`). It governs the default layout
 compilation matrix when generating terminal exception displays.
 
 ```python
@@ -127,9 +128,12 @@ SimpleExceptionSettings.MESSAGE_MODE = LOG      # Production logfmt key=value se
 
 ```
 
-⚠️ **Architectural Guardrail**: Custom layout strategies must never query `SimpleExceptionSettings` attributes.
-The relationship must remain strictly one-way: settings consume modes, modes remain completely agnostic of settings.
-Violating this constraint introduces circular package initialization loops.
+⚠️ **Architectural Guardrail**: A layout mode must never import `SimpleExceptionSettings` at module level.
+The import direction at start-up stays one-way: settings import the modes (`PRETTY` is the default mode), the modes
+do not import settings. A module-level import in the other direction closes a circular initialization loop.
+The one accepted exception is `print_value_with_type`, which reads `VALUE_TRUNCATION_LENGTH` through a lazy import
+*inside* the function, at render time, when the whole package is already loaded. `tests/test_architecture.py` lists
+it (and the other upward import of the modes) in `ALLOWED_UPWARD`, so a new one fails the test.
 
 ### VALUE_TRUNCATION_LENGTH
 

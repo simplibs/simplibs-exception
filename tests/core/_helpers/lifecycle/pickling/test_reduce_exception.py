@@ -214,3 +214,78 @@ def test_a_type_whose_qualified_name_no_longer_resolves_is_dropped():
 
     assert isinstance(back, PickleMarker)
     assert not isinstance(back, Ghost)
+
+
+# -----------------------------------------------------------------------------
+# The inspected value that cannot be pickled
+# -----------------------------------------------------------------------------
+
+def _unpicklable_value():
+    import threading
+
+    return threading.Lock()
+
+
+def test_an_unpicklable_value_travels_as_its_repr_and_the_error_survives():
+    """A lock as `value` used to make the whole error unpicklable; now only `value` degrades to its text."""
+    original = ParamError("bad", value=_unpicklable_value(), label="L")
+
+    restored = _round_trip(original)
+
+    assert type(restored) is ParamError
+    assert restored.value == repr(original.value)
+    assert str(restored) == str(original)
+    assert restored.label == "L"
+    assert restored.caller_info == original.caller_info
+
+
+def test_a_lambda_value_is_handled_too():
+    """A local function cannot be pickled by name either."""
+    original = SimpleException(message="m", value=lambda: 1)
+
+    assert _round_trip(original).value.startswith("<function")
+
+
+def test_a_picklable_value_is_never_touched():
+    """The substitution happens only when pickling the value really fails."""
+    original = SimpleException(message="m", value={"a": [1, 2, 3]})
+
+    assert _round_trip(original).value == {"a": [1, 2, 3]}
+
+
+def test_an_error_without_a_value_keeps_it_unset():
+    """`UNSET` is skipped by the check and stays the sentinel."""
+    from simplibs.sentinels import UNSET
+
+    assert _round_trip(SimpleException(message="m")).value is UNSET
+
+
+def test_the_original_error_is_not_modified_by_pickling_it():
+    """Only the recipe carries the text; the live error keeps its object."""
+    lock = _unpicklable_value()
+    error = SimpleException(message="m", value=lock)
+
+    _round_trip(error)
+
+    assert error.value is lock
+
+
+def test_deepcopy_of_an_error_with_an_unpicklable_value_works():
+    """`deepcopy` used to fail on the lock; it follows the same recipe and holds the text."""
+    original = SimpleException(message="m", value=_unpicklable_value())
+
+    assert copy.deepcopy(original).value == repr(original.value)
+
+
+def test_an_unpicklable_value_survives_a_real_process_boundary():
+    """The motivating case: the error raised in a worker process must arrive as itself, not as a `PicklingError`."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    from _worker import raise_with_lock
+
+    with ProcessPoolExecutor(max_workers=1) as pool:
+        with pytest.raises(ParamError) as info:
+            pool.submit(raise_with_lock).result()
+
+    assert "worker failed" in str(info.value)
+    assert "lock" in info.value.value

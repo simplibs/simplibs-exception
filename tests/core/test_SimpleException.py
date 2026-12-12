@@ -416,3 +416,80 @@ def test_a_class_level_default_must_be_a_class_or_a_tuple_of_classes():
     for invalid in (ValueError("shared"), [ValueError], "ValueError"):
         with pytest.raises(SimpleExceptionInternalError):
             type("Invalid", (SimpleException,), {"exception": invalid})
+
+
+def test_a_value_with_a_raising_repr_does_not_replace_the_real_error():
+    """Building the message must not execute user code unprotected: the constructor returns a normal exception."""
+    class Broken:
+        def __repr__(self):
+            raise RuntimeError("repr exploded")
+
+    error = SimpleException(message="real problem", value=Broken())
+
+    assert "real problem" in str(error)
+    assert "repr() of Broken failed: RuntimeError" in str(error)
+
+
+def test_a_class_default_tuple_with_a_wrong_element_is_rejected_when_the_class_is_defined():
+    """The typo is reported at the `class` statement, not as a `TypeError` at the first instantiation."""
+    with pytest.raises(SimpleExceptionInternalError):
+        class BadProblem(SimpleException):
+            problem = ("fine", 1)
+
+    class GoodProblem(SimpleException):
+        problem = ("fine", "also fine")
+        exception = (ValueError, KeyError)
+
+    assert "also fine" in str(GoodProblem(message="m"))
+
+
+# -----------------------------------------------------------------------------
+# Defaults declared on a subclass are not lost (get_location, oneline)
+# -----------------------------------------------------------------------------
+
+def test_a_subclass_default_for_get_location_is_used():
+    """Regression: the value was validated by the subclass guard and then silently replaced by the settings."""
+    class Muted(SimpleException):
+        get_location = False
+
+    class Deep(SimpleException):
+        get_location = 2
+
+    assert Muted("m").caller_info is None
+    assert Deep("m").get_location == 2
+    assert Deep("m", get_location=1).get_location == 1       # the call wins
+    assert Muted("m", get_location=True).caller_info is not None
+
+
+def test_the_settings_default_applies_when_nobody_declares_one():
+    """With no per-call value and no subclass default, the global setting decides (and can mute everything)."""
+    from simplibs.exception.core.SimpleExceptionSettings import SimpleExceptionSettings
+
+    SimpleExceptionSettings.GET_LOCATION = False
+
+    assert SimpleException("m").caller_info is None
+
+
+def test_a_subclass_default_for_oneline_is_used():
+    """Regression: `oneline = True` on a subclass was ignored because the parameter's own default was `False`."""
+    class Flat(SimpleException):
+        oneline = True
+
+    flat = Flat(message="first", problem=("a", "b"))
+
+    assert flat.oneline is True
+    assert "\n" not in str(flat)
+    assert Flat("m", oneline=False).oneline is False          # the call wins
+    assert SimpleException("m").oneline is False
+
+
+def test_an_internal_error_shows_its_location_even_when_the_user_muted_the_library():
+    """An internal error reports a misuse of the library, so the user's mute does not apply to it."""
+    from simplibs.exception.core.SimpleExceptionSettings import SimpleExceptionSettings
+
+    SimpleExceptionSettings.GET_LOCATION = False
+
+    error = SimpleExceptionInternalError(label="x")
+
+    assert error.get_location is True
+    assert error.caller_info is not None

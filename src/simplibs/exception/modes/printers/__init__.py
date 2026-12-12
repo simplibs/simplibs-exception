@@ -5,6 +5,7 @@ from .file_info import print_file_info, print_file_path
 from .help_info_multiline import print_how_to_fix, print_intercepted_exception
 from .intro import print_intro
 from .logfmt import logfmt_value
+from .safe_text import safe_text
 
 __all__ = [
     # Dividers
@@ -29,6 +30,8 @@ __all__ = [
     "print_intro",
     # Logfmt
     "logfmt_value",
+    # Safe conversion
+    "safe_text",
 ]
 
 
@@ -51,4 +54,5 @@ consumption by the higher-level concrete Render Mode Engines.
 | **Help Info**   | `print_how_to_fix`, `print_intercepted_exception`     | User guidance and chained exception rendering.           |
 | **Intro**       | `print_intro`                                         | Leading exception header generation.                     |
 | **Logfmt**      | `logfmt_value`                                        | Valid logfmt value quoting shared by the `_log_mode` branches. |
+| **Safe text**   | `safe_text`                                           | `str()` / `repr()` of user data that never raises. |
 """

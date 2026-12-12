@@ -71,8 +71,12 @@ class OnelineMessage(ModeBase):
             print_intercepted_exception(data.exception, _oneline=True),
         ]
 
-        # Join only existing segments with the pipe separator and strip trailing whitespace
-        return " | ".join(part for part in parts if part).strip()
+        # Join only existing segments with the pipe separator
+        line = " | ".join(part for part in parts if part)
+
+        # The guarantee of this mode is ONE line, but the texts belong to the user: a message, a label, the `repr` of a
+        # value (a DataFrame, an ORM row...) can all contain line breaks. Every kind of line break becomes one space.
+        return " ".join(row for row in (row.strip() for row in line.splitlines()) if row)
 
 
 # Singleton mode instance
@@ -88,12 +92,16 @@ into a single, uninterrupted horizontal text row using ` | ` as a delimiter fiel
 It is explicitly optimized for local terminal execution environments where screen real estate 
 is scarce or where developers want to grep through dense error stack outputs.
 
-## Native Flattening Delegation
-To guarantee a strict single-row design without performance penalties, the renderer does not 
-perform post-processing or regex stripping on the final string. Instead, it natively delegates 
-the flattening responsibility directly to multi-line sensitive printers (`print_problem`, `print_context`) 
-by passing the `_oneline=True` control flag. This ensures that layout padding and vertical margins 
-are suppressed at the source.
+## Flattening: At the Source and as a Guarantee
+`print_problem` and `print_context` flatten their own tuples when they get `_oneline=True`, so layout padding and
+vertical margins are suppressed at the source. That alone cannot keep the promise of ONE line, because most of the
+text is the user's: a `message`, `label` or `expected` with a line break, a `problem` given as a string, or the
+`repr` of a value (a DataFrame, an ORM row) with several lines. So the finished line goes through one last pass:
+it is split at every kind of line break (`str.splitlines`), each piece is stripped, empty pieces are dropped and
+the rest is joined by a single space. A text without a line break comes out unchanged (inner double spaces stay),
+the same way the message of a caught exception is flattened. LOG mode needs no such pass, it quotes and escapes.
+A custom mode that calls the printers with `_oneline=True` itself does not get this pass and has to flatten on its
+own.
 
 ## Output Scenarios
 

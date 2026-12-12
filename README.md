@@ -52,7 +52,7 @@ formats, its own error classes and its own `print` statements, and every library
   (shown with its type), `problem`, `context` and `how_to_fix`, and the report shows the ones that were given.
 * **All parameters are optional.** `raise SimpleException()` is valid; add detail as you learn it.
 * **The location is the caller's, not the library's.** Frames inside the simplibs ecosystem are skipped, and
-  `raise_location_offset` moves the report to the line that called a helper.
+  `raise_location_offset` moves the report to the line that called a helper (also for `async def`).
 * **Your standard exceptions keep working.** `exception=ValueError`, a caught `e` or `(MyLibraryError, e)`
   makes the error an instance of those types too, so `except ValueError` still catches it, and a caught
   error becomes the `__cause__`.
@@ -87,6 +87,14 @@ given"). The testing toolkit also needs **pytest 9+**, an optional extra:
 ```bash
 pip install "simplibs-exception[testing]"
 ```
+
+> ⚠️ **Migration note (v1.2.x → v1.3.0):** every change is a fix (the full list is in the
+> [CHANGELOG](https://github.com/simplibs/simplibs-exception/blob/main/CHANGELOG.md)), and a few are visible.
+> `ONELINE` is now really one line: line breaks inside a message, label, expected text or value are replaced by a
+> space. A bare `SimpleExceptionData` captures its location when it is created (like an exception), so it points at the
+> creating code and follows `GET_LOCATION`. A `get_location` or `oneline` declared on a subclass is now used instead of
+> being ignored. A `value` that cannot be pickled or written as JSON no longer breaks the error: it travels, or is
+> written, as its `repr()` text.
 
 > ⚠️ **Migration note (v1.1.x → v1.2.0):** every change is a fix of earlier behaviour (the full list is in
 > the [CHANGELOG](https://github.com/simplibs/simplibs-exception/blob/main/CHANGELOG.md)), but a few are

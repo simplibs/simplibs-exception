@@ -1,6 +1,7 @@
 from typing import Any
 # Outers
 from ..logfmt import logfmt_value
+from ..safe_text import safe_text
 
 
 def print_intercepted_exception(
@@ -35,11 +36,11 @@ def print_intercepted_exception(
         exception = next((item for item in exception if isinstance(item, Exception)), None)
 
     # 2. Type Guard: Only process active, caught instances of an Exception
-    if not exception or not isinstance(exception, Exception):
+    if not isinstance(exception, Exception):
         return None
 
     err_type = exception.__class__.__name__
-    err_msg = str(exception).strip()
+    err_msg = safe_text(exception).strip()
 
     # 3. LOG MODE: Emit the exception class type and, when there is one, its message flattened to a single line
     # (the root cause is the most useful piece of a log record; logfmt quoting keeps the row intact)

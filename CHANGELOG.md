@@ -7,6 +7,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.3.0] - 2026-12-12
+
+### 🐛 Fixed
+
+* **Type checking for users of `py.typed`**: `exception` and `get_location` are read-only properties in
+  `SimpleExceptionDataProtocol` (they were writable attributes). A writable protocol member is invariant, while the dataclass stores the narrower,
+  normalized form, so a `ParamError` did not satisfy its own protocol. In user code checked by mypy this reported
+  `Invalid self argument` on `error.to_dict()` / `error.to_json()` and `incompatible type "ParamError"` on
+  `PRETTY.render(error)` and in every custom mode. Nothing changes at run time.
+* **An error report no longer fails because of the thing it reports.** A `value` whose `__repr__` raises (or returns
+  a non-string), or a caught exception whose `__str__` raises, used to make the constructor raise that unrelated error
+  and hide the real one. The text is now taken through the new `safe_text` printer helper and such an object is shown
+  as `<repr() of TypeName failed: ErrorName>`. The same holds for `to_debug_dict()`. A caught exception that is falsy
+  (`__bool__` returns False, or raises) is now rendered as well.
+* **`to_json()` always returns valid JSON.** A `value` with non-string dictionary keys (tuples), a self-referencing
+  structure, or `NaN` / `Infinity` raised `TypeError` / `ValueError` (or, for `NaN`, produced output that strict
+  parsers reject). Such a `value` is now written as its `repr()` text; every other value is written as before.
+* **Errors with an unpicklable `value` survive `pickle`, `copy` and `deepcopy`.** A lock, a lambda or an open file as
+  `value` made the whole error unpicklable, so an error raised in a `ProcessPoolExecutor` worker arrived in the parent
+  as a `PicklingError` that hid the real problem. Now only `value` degrades to its `repr()` text (the rendered message
+  already shows it); a picklable `value` is never touched.
+* **The subclass guard checks the elements of a tuple.** `problem = ("ok", 1)` used to pass the class definition and
+  crash with a `TypeError` at the first instantiation; it is now rejected at the `class` statement, as the guard
+  promises. `tuple[X, ...]` is checked item by item (also for unions such as `type[Exception] | Exception`).
+* **`ONELINE` is one line.** A line break inside a `message`, `label`, `expected`, a `problem` or `context` given as a
+  string, or the `repr` of a value (a DataFrame, an ORM row) went straight into the output, although the mode promises
+  one row. Every kind of line break (`\n`, `\r`, `\x0b`, `\x0c`, NEL, the Unicode separators) is now replaced by a
+  single space, empty lines are dropped, and text without a line break is left untouched.
+* **Bare `SimpleExceptionData` reports where it was created.** It used to collect its frame chain at the first read of
+  `caller_info`, so the result depended on who read it first and by default pointed into the library
+  (`SimpleExceptionData.py: caller_info`). It now resolves its options and captures the chain in `__post_init__`, with
+  the same blacklist merge an exception uses. The documented guarantee ("never depends on the stack of whoever reads the
+  property later") now holds for it too. Creating bare data costs one stack walk (about 20 to 50 µs); pass
+  `get_location=False` for data that never shows a location.
+* **`GET_LOCATION = False` mutes bare data as well.** Their default was a hard `True`; it is now "not set" and resolves
+  through the same levels as an exception (the call, a default declared on the class, the settings). The library's
+  own internal error deliberately ignores the mute and always shows where the library was misused.
+* **A `get_location` or `oneline` declared on a subclass is no longer ignored.** The subclass guard validated
+  `class Flat(SimpleException): oneline = True` and `get_location = 2`, and the constructor then silently replaced them
+  with `False` and the settings value, although the README promises that the defaults a subclass declares are never
+  lost. The order is now: the value of the call, the class default, the settings.
+* **`with_location_offset()` works for a subclass with its own `__init__`.** The clone was built by calling the
+  constructor with the keyword arguments of `SimpleException.__init__`, which failed for another signature. It is now
+  a copy of the state (the way `copy` and pickle build one): no constructor call, `add_note` notes are kept, and `value`
+  stays the very same object.
+* **`@raise_location_offset` works on `async def`.** It wrapped a coroutine function in a plain wrapper, so the error
+  was raised later outside its `try` and the offset silently never applied. A coroutine function now gets an `async`
+  wrapper and the location points at the line with the `await`. Generators and async generators are not wrapped
+  (documented).
+* **A clearer chain for the internal error of incompatible exception types.** `exception=(OSError,
+  UnicodeDecodeError)` and the like raise the internal error `from` the original `TypeError` (an explicit `__cause__`
+  and an "Intercepted exception" block instead of "During handling of the above exception").
+
+### ✨ Added
+
+* `safe_text(value, *, as_repr=False)` in `simplibs.exception.modes.printers`: `str()` / `repr()` that never raises,
+  for the printers of your own custom modes (documented in `README_CUSTOM_MODES.md`).
+
+### 🔄 Changed
+
+* `SimpleExceptionData.get_location` defaults to `None` ("not set", resolved while the object is created) instead of
+  `True`; a created object always holds an `int` or a `bool`. The `oneline` parameter of `SimpleException` is
+  `bool | None = None` so that a class default can apply. The internal `process_get_location` takes the instance as its
+  first argument.
+
+### 📋 Improved
+
+* **Layer test enabled**: `tests/test_architecture.py` checks the order `protocols < modes < core < exceptions < tools
+  < testing` (it used to be skipped because `LAYERS` was empty). The two imports that go from `modes` up into `core`
+  are listed with their reason; a new upward import, or an exception that is no longer used, fails the test.
+* **Typing contract test**: `tests/integration/test_typing_contract.py` runs `mypy --strict` over the everyday use shown
+  in the README (skipped when mypy is missing; `mypy` joined the `dev` extra).
+* **Documentation matches the code**: the settings notes no longer claim that modes never read the settings
+  (`print_value_with_type` does, through a lazy import); `MESSAGE_MODE` is described as requiring a `ModeBase`
+  instance; `SimpleExceptionData` is no longer called frozen; a stale `_get_location` remark was removed; the
+  `core` notes explain the layers and the two upward imports.
+* Removed an unused import (`UnsetType`) from `SimpleExceptionProtocol.py`.
+
+---
+
 ## [1.2.0] - 2026-12-10
 
 ### 🐛 Fixed

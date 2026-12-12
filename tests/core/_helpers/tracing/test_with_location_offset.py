@@ -7,11 +7,8 @@ from simplibs.exception.core._helpers.internal_exceptions.SimpleExceptionInterna
 from simplibs.exception.core.SimpleException import SimpleException
 
 
-# NOTE: We deliberately use SimpleExceptionInternalError (not SimpleException)
-# as the subject here. with_location_offset() builds a new instance via
-# `type(instance)(...)`, and SimpleException.__new__ currently has a known
-# separate lifecycle constraint that makes constructing SimpleException directly raise.
-# SimpleExceptionInternalError does not override __new__, allowing isolated testing.
+# NOTE: The first tests use SimpleExceptionInternalError as a small, self-contained subject; the tests at the end of
+# the file use SimpleException itself (subclasses with their own `__init__`, notes, a caught exception).
 
 
 def test_bool_true_get_location_advances_by_offset():
@@ -166,3 +163,68 @@ def test_skip_locations_do_not_grow_across_clones():
     twice = original.with_location_offset(1).with_location_offset(1)
 
     assert twice.skip_locations == original.skip_locations
+
+
+# -----------------------------------------------------------------------------
+# The clone is a copy of the state, not a call of the constructor
+# -----------------------------------------------------------------------------
+
+def test_a_subclass_with_its_own_init_can_be_shifted():
+    """Regression: the clone used to call `cls(message=..., ...)`, which failed for another `__init__` signature."""
+    class Custom(SimpleException):
+        def __init__(self, thing):
+            super().__init__(message=f"thing {thing}")
+
+    original = Custom("a")
+
+    shifted = with_location_offset(original, 1)
+
+    assert type(shifted) is Custom
+    assert shifted is not original
+    assert shifted.message == "thing a"
+    assert shifted.get_location == original.get_location + 1
+
+
+def test_the_notes_are_kept_and_the_list_is_independent():
+    """`add_note` data travels with the clone; adding a note to the clone must not change the original."""
+    original = SimpleException(message="m")
+    original.add_note("first")
+
+    shifted = with_location_offset(original, 1)
+    shifted.add_note("second")
+
+    assert shifted.__notes__ == ["first", "second"]
+    assert original.__notes__ == ["first"]
+
+
+def test_the_value_object_is_shared_not_copied_or_replaced():
+    """Even an unpicklable value stays the very same object: the clone is not made through pickle."""
+    import threading
+
+    lock = threading.Lock()
+    original = SimpleException(message="m", value=lock)
+
+    assert with_location_offset(original, 1).value is lock
+
+
+def test_the_caught_exception_is_still_the_direct_cause():
+    """The clone links the caught instance exactly as the original does."""
+    caught = ValueError("low level")
+    original = SimpleException(message="m", exception=caught)
+
+    shifted = with_location_offset(original, 1)
+
+    assert shifted.__cause__ is caught
+    assert shifted.exception is original.exception
+
+
+def test_a_muted_exception_stays_muted_and_is_still_a_clone():
+    """No location, no re-render, but still a separate object with the same state."""
+    original = SimpleException(message="m", get_location=False)
+
+    shifted = with_location_offset(original, 3)
+
+    assert shifted is not original
+    assert shifted.get_location is False
+    assert shifted.caller_info is None
+    assert str(shifted) == str(original)

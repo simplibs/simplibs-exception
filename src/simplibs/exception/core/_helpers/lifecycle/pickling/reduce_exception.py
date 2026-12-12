@@ -1,5 +1,17 @@
+import pickle
 import sys
 from typing import Any
+
+from simplibs.sentinels import UNSET
+
+
+def _is_picklable(value: Any) -> bool:
+    # Any failure means the same thing here: this object cannot travel (lock, lambda, open file, socket, generator...)
+    try:
+        pickle.dumps(value)
+    except Exception:
+        return False
+    return True
 
 
 def reduce_exception(instance: Any) -> tuple:
@@ -43,7 +55,16 @@ def reduce_exception(instance: Any) -> tuple:
         kept = tuple(item for item in entries if isinstance(item, BaseException) or is_importable(item))
         attributes["exception"] = None if not kept else (kept[0] if len(kept) == 1 else kept)
 
-    # 4. State: the attributes and the native `args` (they are not part of `__dict__`)
+    # 4. The inspected `value` is whatever the user passed in, so it may be something that cannot be pickled (a lock, a
+    # lambda, an open file). One such value must not make the whole error unpicklable: it travels as its `repr()` text
+    # (the rendered message already contains it, so the report stays complete).
+    value = attributes.get("value", UNSET)
+    if value is not UNSET and not _is_picklable(value):
+        from .....modes.printers.safe_text import safe_text
+
+        attributes["value"] = safe_text(value, as_repr=True)
+
+    # 5. State: the attributes and the native `args` (they are not part of `__dict__`)
     return rebuild_exception, (host, kept_types), (attributes, instance.args)
 
 
@@ -77,4 +98,14 @@ Only extra types that can be found again by their qualified name are kept (in th
 function (`<locals>`) or created dynamically cannot be pickled by reference, so it is dropped from the recipe
 instead of making the whole error unpicklable. The error then arrives as its host class (see `rebuild_exception`).
 A caught exception *instance* is carried as it is, so it must itself be picklable, as for any exception chain.
+
+## The inspected `value`
+`value` is arbitrary user data, and the point of the library is to report objects that are in a bad state, so it is
+the field most likely to be unpicklable (a lock, a lambda, an open file, a database connection). Without a safeguard such
+an error would fail to cross a process boundary, and the parent would see a `PicklingError` instead of the real error.
+So when `pickle.dumps(value)` fails, the value is replaced by its `repr()` text (`safe_text`, which cannot raise).
+The rendered message is carried as it is and already shows the value, so the receiving side still reports everything;
+only `error.value` is text there instead of the original object. A picklable value is never touched, `UNSET` neither.
+The same recipe serves `copy` and `deepcopy`, so a copy of such an error also holds the text (before, `deepcopy`
+failed and `copy` shared the object).
 """

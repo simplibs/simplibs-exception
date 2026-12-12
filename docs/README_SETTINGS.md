@@ -24,8 +24,10 @@ downstream.
 
 ## A note on the one-way dependency
 
-The settings consume the layout modes (`PRETTY` and the others), but the modes must stay completely unaware of
-the settings. This one-way design prevents circular package initialization.
+The settings consume the layout modes (`PRETTY` and the others), so a mode must never import the settings at module
+level: that would close a circular initialization loop. The one accepted exception is the printer
+`print_value_with_type`, which reads `VALUE_TRUNCATION_LENGTH` through a lazy import inside the function, at render
+time. A custom mode that wants a different limit passes `max_length` to the printer instead of reading the settings.
 
 ---
 
@@ -88,7 +90,10 @@ Specifies how deeply the traceback engine looks into the call stack to find the 
   must be `>= 0`; a depth beyond the end of the collected frame chain resolves to the outermost relevant frame.
 
 A **per-call** `get_location=` that is not a `bool` or a non-negative `int` (for example `-1`) is ignored, and
-this setting is used instead.
+the next level is used instead. The order is: the value passed in the call, then a default declared on the
+exception class (`class MyError(SimpleException): get_location = 2`), then this setting. The setting also applies to a
+bare `SimpleExceptionData`, so `GET_LOCATION = False` mutes the whole library. The one exception is the library's
+own internal error, which always shows where the library was misused.
 
 ```python
 from simplibs.exception import ParamError, SimpleExceptionSettings

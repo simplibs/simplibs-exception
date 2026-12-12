@@ -1,5 +1,6 @@
 from .to_debug_dict import to_debug_dict
 from .to_dict import to_dict
+from .to_json import to_json
 
 
 _DESIGN_NOTES = """
@@ -15,4 +16,5 @@ primitive Python dictionary layouts suitable for debugging, testing, or machine-
 | :-------------- | :------- | :------------------------------------------------------------------------------ |
 | `to_dict`       | Function | Exports the essential exception state into a standard dictionary.               |
 | `to_debug_dict` | Function | Exports the complete internal state for debugging and diagnostics.              |
+| `to_json`       | Function | Exports the public fields as JSON that is always valid (an unwritable `value` becomes its `repr()`). |
 """

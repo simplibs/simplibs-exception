@@ -1,4 +1,3 @@
-import json
 from typing import Any, TYPE_CHECKING
 from dataclasses import dataclass
 from simplibs.sentinels import UNSET, UnsetType
@@ -6,6 +5,7 @@ from simplibs.sentinels import UNSET, UnsetType
 from ._helpers.tracing import collect_frames
 from ._helpers.serializations import to_dict as _to_dict
 from ._helpers.serializations import to_debug_dict as _to_debug_dict
+from ._helpers.serializations import to_json as _to_json
 # Annotations
 if TYPE_CHECKING:
     from ..protocols import SimpleExceptionDataProtocol
@@ -39,12 +39,37 @@ class SimpleExceptionData:
     how_to_fix: str | tuple[str, ...] | None = None
 
     # --- Location info ---
-    get_location: int | bool = True
+    # `None` = "not set": resolved in `__post_init__` (or in `SimpleException.__init__`) from the class-level default
+    # of a subclass, and then from `SimpleExceptionSettings.GET_LOCATION`. After creation it is always an `int | bool`.
+    get_location: int | bool | None = None
     skip_locations: tuple[str, ...] = ()
     _location_frames: tuple[dict[str, Any], ...] | UnsetType = UNSET
 
     # --- Single-line output ---
     oneline: bool = False
+
+    # -------------------------------------------------------------------------
+    # Initialization
+    # -------------------------------------------------------------------------
+
+    def __post_init__(self) -> None:
+        """
+        Resolves the location options and captures the frame chain NOW, while the creator is still on the stack.
+
+        An exception does the same in `SimpleException.__init__`, so bare data and exceptions behave alike: the
+        location is where the object was created, whoever reads `caller_info` later and from wherever.
+        """
+        # Imported at call time: a top-level import would close an import cycle (the settings import the modes)
+        from ._helpers.lifecycle.init_utils.process_get_location import process_get_location
+        from ._helpers.lifecycle.init_utils.process_skip_locations import process_skip_locations
+
+        self.get_location = process_get_location(self, self.get_location)
+        self.skip_locations = process_skip_locations(self, self.skip_locations)
+        if self.get_location and self._location_frames is UNSET:
+            self._location_frames = collect_frames(
+                excluded_patterns=self.skip_locations,
+                depth=int(self.get_location),
+            )
 
     # -------------------------------------------------------------------------
     # Properties
@@ -60,10 +85,10 @@ class SimpleExceptionData:
             Returns None if location reporting is disabled or no frame could be resolved.
 
         Caching Strategy:
-            The chain of relevant frames is collected exactly once (for an exception: while it is being
-            created) and stored in _location_frames. `get_location` then simply indexes into that chain,
-            so the chosen frame never depends on the stack of whoever reads the property later. A value
-            beyond the end of the chain resolves to the outermost relevant frame.
+            The chain of relevant frames is collected exactly once, while the object is being created (an
+            exception in `__init__`, bare data in `__post_init__`) and stored in _location_frames. `get_location`
+            then simply indexes into that chain, so the chosen frame never depends on the stack of whoever reads
+            the property later. A value beyond the end of the chain resolves to the outermost relevant frame.
         """
         # 1. Immediately short-circuit if the consumer explicitly muted tracking
         if not self.get_location:
@@ -97,8 +122,8 @@ class SimpleExceptionData:
         return _to_debug_dict(self)
 
     def to_json(self: "SimpleExceptionDataProtocol") -> str:
-        """Serializes core instance public data fields into an un-indented JSON string representation."""
-        return json.dumps(self.to_dict(), default=str)
+        """Serializes the public fields into an un-indented, always valid JSON string; an unwritable `value` becomes its `repr()`."""
+        return _to_json(self)
 
 
 _DESIGN_NOTES = """

@@ -8,7 +8,10 @@ class SimpleExceptionDataProtocol(Protocol):
 
     # --- Core exception info ---
     error_name: str
-    exception: type[Exception] | Exception | tuple[type[Exception] | Exception, ...] | None
+    # Read-only on purpose: a writable member is invariant, and the dataclass stores the narrower, normalized form
+    # (types only), so a `ParamError` would not satisfy the protocol and `PRETTY.render(error)` would not type-check.
+    @property
+    def exception(self) -> type[Exception] | Exception | tuple[type[Exception] | Exception, ...] | None: ...
 
     # --- Info about the inspected value ---
     value: object | UnsetType
@@ -24,7 +27,11 @@ class SimpleExceptionDataProtocol(Protocol):
     how_to_fix: str | tuple[str, ...] | None
 
     # --- Location info ---
-    get_location: int | bool
+    # Read-only for the same reason as `exception`: the dataclass declares `int | bool | None` ("not set" before the
+    # object is created), a created object always holds an `int | bool`, and a read-only property accepts both.
+    @property
+    def get_location(self) -> int | bool | None: ...
+
     skip_locations: tuple[str, ...]
     _location_frames: tuple[dict[str, Any], ...] | UnsetType
 
@@ -87,6 +94,16 @@ The type-level shape of the *state* of an exception: every field of `SimpleExcep
 An instance holds a class, a caught instance or a tuple of those (see `normalize_exception`). The class-level
 default on `SimpleExceptionData` allows only a class or a tuple of classes, because a caught instance declared on a
 class would be shared by every error of that class. The protocol describes the instance, so it carries the wider type.
+
+## Why `exception` and `get_location` Are Read-Only Properties
+A writable member of a protocol is invariant: an object satisfies it only when its attribute has exactly that type.
+The dataclass (and so every `SimpleException`) stores the narrower, already normalized form (classes only), so with a
+plain attribute here a `ParamError` would not satisfy its own protocol, and `PRETTY.render(error)`, `error.to_dict()`
+and every custom mode would fail type checking in the user's code. A property is read-only, therefore covariant, and
+the narrower form satisfies it. `get_location` is the same case the other way round: the dataclass declares it as
+`int | bool | None` (`None` = "not set yet", resolved while the object is created), and a plain `int | bool` member
+would not accept that wider declaration. Nothing changes at run time. `tests/protocols/test_SimpleExceptionDataProtocol.py`
+knows both as properties.
 
 ## Why `_location_frames` Is Listed
 The protocol mirrors the dataclass field by field. The leading underscore marks `_location_frames` as state to be

@@ -35,6 +35,11 @@ class SimpleExceptionInternalError(SimpleExceptionData, Exception):
         restore_exception_state(self, state)
 
     def __post_init__(self):
+        # An internal error always shows where the library was misused, so it does not follow the user's mute
+        # (`S.GET_LOCATION = False`): an unset `get_location` becomes True instead of the settings value.
+        if self.get_location is None:
+            self.get_location = True
+
         # 1. Hide the library's own frames from the location lookup (same merge as for SimpleException), so the
         # reported location is the user's code that triggered the error, not a line inside the library.
         # Imported at call time: a top-level import would close an import cycle.

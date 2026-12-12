@@ -93,3 +93,13 @@ def test_unset_sentinels_are_filtered_out_via_underlying_composition():
 
     # 2. Assert that fields untouched by the user do not spill sentinel tokens into telemetry
     assert "value" not in result
+
+def test_a_caught_exception_whose_str_raises_does_not_break_the_snapshot():
+    """The `intercepted_exception` summary is built from user data and must survive a failing `__str__`."""
+    class BrokenStr(Exception):
+        def __str__(self):
+            raise RuntimeError("str exploded")
+
+    result = to_debug_dict(SimpleException(message="m", exception=BrokenStr()))
+
+    assert result["intercepted_exception"] == "BrokenStr: <str() of BrokenStr failed: RuntimeError>"

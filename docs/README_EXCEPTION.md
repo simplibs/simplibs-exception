@@ -106,7 +106,12 @@ Every incoming argument is processed by a specialized function, so that the type
 predictable:
 
 * **`normalize_string` and `normalize_bool`:** Validate that the argument has the expected primitive type (`str`
-  or `bool`). If it does not, they fall back to the default class-level attribute value.
+  or `bool`). If it does not (including `None`, which is what `oneline` defaults to), they fall back to the default
+  class-level attribute value. So `class Flat(SimpleException): oneline = True` renders every `Flat` in one row
+  unless a call says `oneline=False`.
+* **`process_get_location`:** `get_location` is resolved in three levels: the value of the call, then the default
+  declared on the class (`class Shallow(SimpleException): get_location = 2`), then
+  `SimpleExceptionSettings.GET_LOCATION`. A subclass default is no longer ignored.
 * **`normalize_strings` (for `problem`, `context`, `how_to_fix`):** Accepts a raw string or a collection (`list`,
   `tuple`) and filters out empty strings and non-string items. **Optimization:** a collection that is left with a
   single line is flattened to a plain `str`; several lines become a sanitized `tuple[str, ...]`.
@@ -326,6 +331,10 @@ str(restored) == str(error)         # -> True
   any exception chain. (`concurrent.futures` additionally replaces `__cause__` with the worker's traceback; the
   original instance remains available as `error.exception`.)
 * `__traceback__` is never pickled (a Python rule for all exceptions).
+* The inspected `value` is arbitrary data, so it may be unpicklable (a lock, a lambda, an open file, a connection).
+  Such a value does not break the error: it travels as its `repr()` text, and the rendered message, which already
+  shows it, is carried unchanged. On the receiving side `error.value` is then that text instead of the original
+  object. A picklable value is never touched. `copy.copy()` and `copy.deepcopy()` follow the same rule.
 
 Without this support, an error with an injected type raised in a worker would have been replaced in the parent by
 a generic `PicklingError`, hiding the actual problem.
@@ -350,7 +359,9 @@ steps.
 2. **Strict default value types:** Every class-level default must match the annotation of the parent. The check is
    done by the recursive evaluator `_type_matches`, which:
    * supports type unions (`str | UnsetType`, `str | tuple[str, ...] | None`),
-   * handles parameterized generics (`tuple[str, ...]`) by validating against the origin container (`tuple`),
+   * checks a tuple together with its elements (`tuple[str, ...]` accepts only tuples of strings, so
+     `problem = ("ok", 1)` is rejected when the class is defined, not at the first instantiation),
+   * checks other parameterized generics (`list[int]`, `type[Exception]`) against their origin container only,
    * treats `Any` as an absolute match.
 
 A mismatch raises a `SimpleExceptionInternalError` that names the offending attribute, the invalid type, the
@@ -412,7 +423,10 @@ caught.caller_info["function"]    # -> 'handler'
 #### Offset calculation and immutability
 
 The method does not change the active exception: it creates a clean, identical clone with an adjusted
-`get_location` depth.
+`get_location` depth. The clone is a copy of the state, **not** a new call of the constructor, so it also works for
+a subclass that declares its own `__init__` with another signature. It shares `value` and the other fields with the
+original (nothing is copied or pickled), keeps the `add_note` notes (as an independent list) and links the same caught
+exception as its `__cause__`.
 
 * **`get_location` is disabled (`False` or `0`):** It stays disabled. Shifting is ignored, because the stack that
   would be needed no longer exists.

@@ -43,7 +43,7 @@ class SimpleException(SimpleExceptionData, Exception):
         exception: Exception | type[Exception] | tuple[Exception | type[Exception], ...] | None = None,
         get_location: bool | int | None = None,
         skip_locations: tuple[str, ...] | str | None = None,
-        oneline: bool = False,
+        oneline: bool | None = None,
     ) -> None:
         # --- Core metadata ---
         self.error_name = normalize_string(self, error_name, "error_name")
@@ -63,14 +63,14 @@ class SimpleException(SimpleExceptionData, Exception):
         self.how_to_fix = normalize_strings(self, how_to_fix, "how_to_fix")
 
         # --- Location metadata options ---
-        self.get_location = process_get_location(get_location)
+        self.get_location = process_get_location(self, get_location)
         self.skip_locations = process_skip_locations(self, skip_locations)
 
         # --- Layout overrides ---
         self.oneline = normalize_bool(self, oneline, "oneline")
 
         # --- Compile the visual terminal text footprint ---
-        self.rendered_message = assemble_message(self, oneline)
+        self.rendered_message = assemble_message(self, self.oneline)
 
         # --- Initialize Exception base class, bypassing dataclass __init__ in MRO ---
         Exception.__init__(self, self.rendered_message)

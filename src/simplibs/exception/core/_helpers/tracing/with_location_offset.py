@@ -25,33 +25,26 @@ def with_location_offset(
     else:
         new_get_location = max(1, int(instance.get_location) + offset)
 
-    # 3. Use the current class type (supports dynamic MRO inheritance automatically).
-    # The clone is built without a location first (no second stack walk) and re-rendered below.
-    cls = type(instance)
-    new_exc = cls(
-        message=instance.message,
-        value=instance.value,
-        label=instance.label,
-        expected=instance.expected,
-        problem=instance.problem,
-        context=instance.context,
-        how_to_fix=instance.how_to_fix,
-        error_name=instance.error_name,
-        exception=instance.exception,
-        get_location=False,
-        skip_locations=instance.skip_locations,
-        oneline=instance.oneline,
-    )
-    if not new_get_location:
-        return new_exc
-
-    # 4. Hand over the original frame chain, advance the depth and re-render the message at the new frame
-    # Imported from the module itself: a package attribute named like its module can end up pointing at the module
+    # 3. Clone the state WITHOUT calling the constructor: a subclass may declare its own `__init__` with another
+    # signature (the keyword arguments of `SimpleException.__init__` would not fit it). The clone is built the way
+    # `copy.copy` and the pickle round trip build one: a blank instance of the current class (which supports the
+    # dynamic MRO classes automatically) plus a shallow copy of the state. `value` and every other field are shared
+    # with the original, exactly as the constructor path shared them; the notes list is copied, the rest is immutable.
+    # Imported from the modules themselves: a package attribute named like its module can end up pointing at the module
+    from ..lifecycle.pickling.restore_exception_state import restore_exception_state
     from ..lifecycle.init_utils.assemble_message import assemble_message
 
+    cls = type(instance)
+    attributes = dict(instance.__dict__)
+    if "__notes__" in attributes:
+        attributes["__notes__"] = list(attributes["__notes__"])
+    new_exc = cls.__new__(cls)
+    restore_exception_state(new_exc, (attributes, instance.args))
+    if not new_get_location:
+        return new_exc
+    # 4. Advance the depth over the SAME frame chain and re-render the message at the new frame
     new_exc.get_location = new_get_location
-    new_exc._location_frames = instance._location_frames
-    new_exc.rendered_message = assemble_message(new_exc, instance.oneline)
+    new_exc.rendered_message = assemble_message(new_exc, new_exc.oneline)
     new_exc.args = (new_exc.rendered_message,)
     return new_exc
 
@@ -67,11 +60,18 @@ invoked the library, completely bypassing the internal wrapper function frames.
 
 ## Mechanical Execution Lifecycle
 Instead of modifying the state of an active exception in-place (which would corrupt the message cache 
-and break immutability contracts), the function spawns a fresh instance via `type(instance)`. 
+and break immutability contracts), the function builds a fresh instance of `type(instance)`. 
+
+The clone is made **without calling the constructor**: a blank instance of the same (possibly dynamic) class plus
+a shallow copy of the state, the recipe `copy.copy` and the pickle round trip use (`restore_exception_state`).
+Calling `cls(message=..., value=..., ...)` used to fail for a subclass that declares its own `__init__` with
+another signature, which `__init_subclass__` allows. The state copy has no such dependency, keeps `__notes__`
+(the list is copied), and shares `value` and the other fields with the original, as the constructor path did.
 
 The original exception already holds the chain of relevant frames, captured while it was created. The clone
 does **not** walk the stack again. It is built without a location (no second stack walk), receives the
-original chain, gets the advanced `get_location` and has its message re-rendered. Consequences:
+original chain (it is part of the copied state), gets the advanced `get_location` and has its message
+re-rendered. Consequences:
 - The result is independent of where `with_location_offset` is called from. A wrapper, a decorator that
   runs after the helper has already returned, or code far away from the original raise site all give the
   same answer: "`offset` frames further along the chain captured at creation".
@@ -93,6 +93,6 @@ By transitioning this logic from a traditional class Mixin method into a decoupl
 function operating on a clean `instance` parameter:
 - **Zero Circular MRO Loops**: Shifting logic out of the core exception base inheritance tree prevents 
   complex multi-inheritance dependency hell.
-- **Payload Pass-through**: State attributes are mapped transparently. `UNSET` tokens pass cleanly 
-  into the new constructor without requiring verbose filter maps, perfectly preserving variable boundaries.
+- **Payload Pass-through**: State attributes are copied transparently, so `UNSET` tokens and every other field
+  keep their exact identity without a verbose field-by-field map.
 """

@@ -1,5 +1,5 @@
 from typing import Any, Protocol, Self, runtime_checkable
-from simplibs.sentinels import UNSET, UnsetType
+from simplibs.sentinels import UNSET
 from .SimpleExceptionDataProtocol import SimpleExceptionDataProtocol
 
 

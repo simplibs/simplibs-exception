@@ -43,13 +43,13 @@ full exception.
 | Attribute | Type | Description |
 |-----------|------|-------------|
 | `error_name` | `str` | The name shown in the header of the report. |
-| `exception` | `type[Exception] \| Exception \| tuple[...] \| None` | The standard exception type(s) or the caught instance that the error also is. |
+| `exception` | `type[Exception] \| Exception \| tuple[...] \| None` | The standard exception type(s) or the caught instance that the error also is. Read-only in the protocol (a property), see below. |
 | `value` | `object \| UnsetType` | The offending value; `UNSET` when none was given. |
 | `label` | `str \| None` | The name of what was checked. |
 | `expected` | `str \| None` | What was expected. |
 | `message` | `str \| None` | The free-text message. |
 | `problem`, `context`, `how_to_fix` | `str \| tuple[str, ...] \| None` | What failed, the surrounding state, and the steps to fix it. |
-| `get_location` | `int \| bool` | Whether the location is resolved, and how many relevant frames up it is taken. |
+| `get_location` | `int \| bool \| None` | Whether the location is resolved, and how many relevant frames up it is taken. Read-only in the protocol (a property); `None` only before the object is created, a created object holds an `int` or a `bool`. |
 | `skip_locations` | `tuple[str, ...]` | Extra frame patterns to skip. |
 | `_location_frames` | `tuple[dict[str, Any], ...] \| UnsetType` | The collected frame chain: state, not an argument to pass. |
 | `oneline` | `bool` | The hint to render this error as a single row. |
@@ -76,7 +76,6 @@ class SimpleExceptionDataProtocol(Protocol):
 
     # --- Core exception info ---
     error_name: str
-    exception: type[Exception] | Exception | tuple[type[Exception] | Exception, ...] | None
 
     # --- Info about the inspected value ---
     value: object | UnsetType
@@ -92,7 +91,8 @@ class SimpleExceptionDataProtocol(Protocol):
     how_to_fix: str | tuple[str, ...] | None
 
     # --- Location info ---
-    get_location: int | bool
+    @property
+    def get_location(self) -> int | bool | None: ...
     skip_locations: tuple[str, ...]
     _location_frames: tuple[dict[str, Any], ...] | UnsetType
 
@@ -102,6 +102,11 @@ class SimpleExceptionDataProtocol(Protocol):
     # -------------------------------------------------------------------------
     # Properties
     # -------------------------------------------------------------------------
+
+    # Read-only on purpose: a writable member is invariant, and the dataclass stores the narrower, normalized form
+    # (types only), so a `ParamError` would not satisfy the protocol and `PRETTY.render(error)` would not type-check.
+    @property
+    def exception(self) -> type[Exception] | Exception | tuple[type[Exception] | Exception, ...] | None: ...
 
     @property
     def caller_info(self) -> dict[str, Any] | None:
@@ -129,6 +134,13 @@ class SimpleExceptionDataProtocol(Protocol):
 ```
 
 > 💡 The protocol mirrors the dataclass field by field; a test fails when the two drift apart.
+>
+> 💡 `exception` and `get_location` are declared as read-only properties, not as plain attributes. A writable member of a protocol is
+> invariant, and an instance stores a narrower, already normalized form than the protocol allows, so a `ParamError`
+> would not satisfy a writable `exception` and type checkers would reject `PRETTY.render(error)` or `error.to_dict()`.
+> As a property, the narrower form is accepted. `get_location` is the same case the other way round: the dataclass
+> declares `int | bool | None` (`None` = not set yet), a created object holds an `int` or a `bool`. For you nothing
+> changes at run time; you only read them.
 
 [▲ Back to top](#-table-of-contents)
 

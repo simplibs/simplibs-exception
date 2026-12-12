@@ -2,6 +2,7 @@ from typing import Any
 from simplibs.sentinels import UNSET
 # Outers
 from ..logfmt import logfmt_value
+from ..safe_text import safe_text
 
 
 def print_value_with_type(
@@ -39,7 +40,8 @@ def print_value_with_type(
 
     # 2. Extract the display text: standard mode shows repr (with quotes); log mode shows the raw text of a str
     # (the quotes would be a second layer on top of logfmt quoting) and repr for everything else
-    repr_str = value if (_log_mode and isinstance(value, str)) else repr(value)
+    # A `__repr__` that raises must not replace the real error, so the conversion is the safe one
+    repr_str = value if (_log_mode and isinstance(value, str)) else safe_text(value, as_repr=True)
 
     # 3. Fallback to global application configuration if local override is omitted
     if max_length is None:
