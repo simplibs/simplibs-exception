@@ -49,11 +49,15 @@ def test_a_raising_str_becomes_a_marker():
     assert safe_text(StrRaises()) == "<str() of StrRaises failed: ValueError>"
 
 
-def test_a_self_referencing_structure_does_not_raise():
-    """A `RecursionError` is an `Exception`: a value that cannot be shown must not break the report."""
+def test_a_recursion_error_becomes_a_marker():
+    """A `RecursionError` is an `Exception`: a value that cannot be shown must not break the report.
+
+    The error is raised directly. A really endless `__repr__` can overflow the C stack before Python raises it
+    (CPython 3.11 on Windows), which kills the whole test run.
+    """
     class Recursive:
         def __repr__(self):
-            return repr(self)
+            raise RecursionError("maximum recursion depth exceeded")
 
     assert safe_text(Recursive(), as_repr=True) == "<repr() of Recursive failed: RecursionError>"
 
