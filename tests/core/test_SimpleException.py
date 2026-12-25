@@ -493,3 +493,15 @@ def test_an_internal_error_shows_its_location_even_when_the_user_muted_the_libra
 
     assert error.get_location is True
     assert error.caller_info is not None
+
+
+def test_with_exception_method_returns_a_marked_copy():
+    """The method is the public door to `with_exception`: the copy carries the marker, the original does not."""
+    class _MethodMarker(Exception):
+        pass
+
+    original = SimpleException("x")
+    new = original.with_exception(_MethodMarker)
+
+    assert isinstance(new, _MethodMarker)
+    assert not isinstance(original, _MethodMarker)

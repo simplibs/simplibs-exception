@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.4.0] - 2026-12-25
+
+### ✨ Added
+
+* **`with_exception()`**: a new method of `SimpleException` (and of `SimpleExceptionProtocol`). It returns a copy of
+  an existing error that can also be caught as the given exception classes, typically the marker class of a library,
+  for an error that was created elsewhere. `exception=` could add parents only while the error was being created.
+  Text, fields, location, notes, cause and traceback are kept, the original is not changed, and the copy survives
+  `pickle` and `copy`.
+
+---
+
 ## [1.3.0] - 2026-12-12
 
 ### 🐛 Fixed

@@ -148,14 +148,15 @@ class SimpleExceptionDataProtocol(Protocol):
 
 ### `SimpleExceptionProtocol`
 
-The shape of a whole exception: the data protocol plus the rendered message, `str` and `repr`, and
-`with_location_offset`.
+The shape of a whole exception: the data protocol plus the rendered message, `str` and `repr`,
+`with_location_offset` and `with_exception`.
 
 | Member | Description |
 |--------|-------------|
 | `rendered_message` | The final text of the report, as `str(error)` returns it. |
 | `__init__(message=None, ...)` | The constructor, with the same parameters as `SimpleException`. |
 | `with_location_offset(offset)` | Returns a new exception whose reported location is `offset` relevant frames further up. |
+| `with_exception(exception)` | Returns a new exception that can also be caught as the given exception classes. |
 
 **Example usage:**
 ```python
@@ -209,6 +210,10 @@ class SimpleExceptionProtocol(SimpleExceptionDataProtocol, Protocol):
 
     def with_location_offset(self, offset: int = 1) -> Self:
         """Creates a new exception instance with increased get_location depth."""
+        ...
+
+    def with_exception(self, exception: type[Exception] | tuple[type[Exception], ...] | None) -> Self:
+        """Creates a new exception instance that can also be caught as the given exception types."""
         ...
 ```
 

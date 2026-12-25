@@ -32,6 +32,7 @@ defaults a subclass declares are never lost.
 * [Dynamic type injection (MRO mutation)](#dynamic-type-injection-mro-mutation)
 * [Subclass contract verification (`__init_subclass__`)](#subclass-contract-verification-__init_subclass__)
 * [`with_location_offset`](#with_location_offset)
+* [`with_exception`](#with_exception)
 * [`__str__` and `__repr__`](#__str__-and-__repr__)
 * [Errors of this class](#errors-of-this-class)
 
@@ -439,6 +440,51 @@ exception as its `__cause__`.
 The clone does **not** scan the stack again. It receives the frame chain captured when the original exception was
 created, selects the frame at the new depth (the real caller's source file and line), and compiles its report
 again. Because the chain is fixed at creation, the result is the same wherever the offset is applied from.
+
+[▲ Back to top](#-table-of-contents)
+
+---
+
+### `with_exception`
+
+`exception=` adds parent types while an error is being created. `with_exception()` adds them to an error that already
+exists, for example one raised by another library that should also be caught as your marker class.
+
+**Parameters:**
+* `exception` (*exception class or tuple of classes*): The types the error should also be caught as. Instances and
+  other values are ignored.
+
+**Returns:**
+* `SimpleException`: A **new** exception. The original is not changed.
+
+**Raises:**
+* `SimpleExceptionInternalError`: When the types cannot share one class hierarchy with the error (for example
+  `OSError` and `UnicodeDecodeError`).
+
+**Example usage:**
+```python
+from simplibs.exception import ParamError
+
+class MyLibraryError(Exception):
+    pass
+
+def check_age(age):
+    if age < 0:
+        raise ParamError("age must be positive", label="age", value=age)
+
+try:
+    try:
+        check_age(-1)
+    except ParamError as err:
+        raise err.with_exception(MyLibraryError) from err.__cause__
+except MyLibraryError as error:
+    caught = error
+
+isinstance(caught, ParamError)    # -> True
+```
+
+The copy has the same text, fields, reported location, `add_note` notes, `__cause__` and traceback, and it survives
+`pickle` and `copy` like any other error of the library. Its `exception` attribute lists the added classes too.
 
 [▲ Back to top](#-table-of-contents)
 

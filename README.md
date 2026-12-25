@@ -249,7 +249,7 @@ Three classes carry everything; the rest of the package builds the report from t
 
 | Class | Description / Parameters |
 |-------|--------------------------|
-| `SimpleException` | The exception: builds the report from the fields it was given and can also be a `ValueError`, a caught error or your own type. (`message`; keyword-only: `value`, `label`, `expected`, `problem`, `context`, `how_to_fix`, `error_name`, `exception`, `get_location`, `skip_locations`, `oneline`) |
+| `SimpleException` | The exception: builds the report from the fields it was given and can also be a `ValueError`, a caught error or your own type; `with_exception()` adds such a type to a finished error. (`message`; keyword-only: `value`, `label`, `expected`, `problem`, `context`, `how_to_fix`, `error_name`, `exception`, `get_location`, `skip_locations`, `oneline`) |
 | `SimpleExceptionData` | The state of an exception as a dataclass: the fields, the location lookup `caller_info` and the serializers `to_dict()`, `to_debug_dict()` and `to_json()`. |
 | `SimpleExceptionSettings` | The global defaults, validated when assigned. (`MESSAGE_MODE`, `GET_LOCATION`, `LOCATION_BLACKLIST`, `VALUE_TRUNCATION_LENGTH`, `SHOW_INTERNAL_FRAMES`, `reset()`) |
 
@@ -314,7 +314,7 @@ Type contracts for your annotations. The settings still accept only modes that i
 | Protocol | Description |
 |----------|-------------|
 | `SimpleExceptionDataProtocol` | The shape of the state: every field, `caller_info` and the serializers. |
-| `SimpleExceptionProtocol` | The shape of a whole exception: the data protocol plus `rendered_message` and `with_location_offset`. |
+| `SimpleExceptionProtocol` | The shape of a whole exception: the data protocol plus `rendered_message`, `with_location_offset` and `with_exception`. |
 | `ModeBaseProtocol` | The shape of an output mode: `render`, `_render` and `__repr__`. |
 
 ➡️ [README_PROTOCOLS](https://github.com/simplibs/simplibs-exception/blob/main/docs/protocols/README_PROTOCOLS.md)

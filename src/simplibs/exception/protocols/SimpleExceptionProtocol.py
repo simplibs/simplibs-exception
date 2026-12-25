@@ -47,6 +47,10 @@ class SimpleExceptionProtocol(SimpleExceptionDataProtocol, Protocol):
         """Creates a new exception instance with increased get_location depth."""
         ...
 
+    def with_exception(self, exception: type[Exception] | tuple[type[Exception], ...] | None) -> Self:
+        """Creates a new exception instance that can also be caught as the given exception types."""
+        ...
+
 
 
 _DESIGN_NOTES = """
@@ -54,13 +58,13 @@ _DESIGN_NOTES = """
 
 ## Purpose
 The type-level shape of a whole `SimpleException`: the data protocol plus what only the exception itself has, namely
-`rendered_message`, the constructor signature, `__str__`, `__repr__` and `with_location_offset`. It is the type of
+`rendered_message`, the constructor signature, `__str__`, `__repr__`, `with_location_offset` and `with_exception`. It is the type of
 "one of our exceptions" where code receives one and shifts its location (`with_location_offset`,
 `raise_with_location_offset`) or declares that it returns one.
 
 ## Why It Repeats the Constructor Signature
 So that a type checker can verify the keyword arguments of a call made on a value typed as this protocol, and so
-that `with_location_offset` is typed as `Self`. The names and the order of the parameters must equal the real
+that `with_location_offset` and `with_exception` are typed as `Self`. The names and the order of the parameters must equal the real
 `SimpleException.__init__`.
 
 ## Relationship to the Data Protocol

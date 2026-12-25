@@ -17,6 +17,7 @@ from ._helpers.lifecycle.init_utils import (
 from ._helpers.lifecycle.init_subclass import check_children_attributes
 from ._helpers.lifecycle.new_method import add_exception_type
 from ._helpers.tracing import with_location_offset as _with_location_offset
+from ._helpers.transformations import with_exception as _with_exception
 # Annotations
 if TYPE_CHECKING:
     from ..protocols import SimpleExceptionProtocol
@@ -155,6 +156,15 @@ class SimpleException(SimpleExceptionData, Exception):
         """
         return _with_location_offset(self, offset)
 
+    def with_exception(
+        self: "SimpleExceptionProtocol",
+        exception: type[Exception] | tuple[type[Exception], ...] | None,
+    ) -> "SimpleExceptionProtocol":
+        """
+        Spawns a copy of this exception that can also be caught as the given exception types.
+        """
+        return _with_exception(self, exception)
+
 
 _DESIGN_NOTES = """
 # SimpleException
@@ -202,4 +212,7 @@ not `OSError.__init__`.
 The `with_location_offset()` method allows wrappers or catch-and-raise middleware patterns to offset the 
 file lookup boundary. It clones the current error structure with increased inspection depth, ensuring that the 
 rendered output points directly to the real application layer code rather than internal routing blocks.
+
+The `with_exception()` method serves the same kind of middleware: it returns a copy of a finished error with further
+parent types (usually a library marker class), with the same text, location and traceback.
 """
