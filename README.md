@@ -341,13 +341,14 @@ Helpers that decide *where* an error is reported from, or whether a check answer
 
 ## 🧪 `testing/` — Test your own errors
 
-Needs pytest 9+. Every helper takes the `subtests` fixture first, and the class and function checks run all
-their steps and report each failing one.
+Needs pytest 9+. Every helper except `assert_exception_origin` takes the `subtests` fixture first, and the
+class and function checks run all their steps and report each failing one.
 
 | Function / Class | Description |
 |------------------|-------------|
 | `assert_exception_class` | Audits an exception class: inheritance, defaults, constructor and interface in one call. |
 | `assert_exception_function` | Runs a function through its checks: callable, valid input, raises, fields. |
+| `assert_exception_origin` | Checks from the sources that every error of a library carries its marker class (no `subtests` needed). |
 | `exceptions_bulk_test` | Runs a whole list of class and function cases as one matrix. |
 | `FuncCase` | Describes one function case for the bulk test. |
 | `Kwargs` | Marks a dictionary as keyword arguments, not as a single value. |
@@ -393,7 +394,7 @@ Failures that are not cards:
 
 | Situation | Reported as |
 |-----------|-------------|
-| A check of the testing toolkit fails | `AssertionError` with a message naming the field or step |
+| A check of the testing toolkit fails | `AssertionError` with a message naming the field, step or source line |
 | `assert_function_raises` gets another exception type than expected | pytest's `Failed`, raised by `pytest.fail` |
 
 Each helper README ends with the errors of its own package.

@@ -5,6 +5,7 @@ require_pytest()
 
 from .assert_exception_class import assert_exception_class
 from .assert_exception_function import assert_exception_function
+from .assert_exception_origin import assert_exception_origin
 
 from .bulk_test import exceptions_bulk_test, FuncCase
 
@@ -25,6 +26,7 @@ __all__ = [
     # High-Level Entry Points
     "assert_exception_class",
     "assert_exception_function",
+    "assert_exception_origin",
 
     # Bulk Testing
     "exceptions_bulk_test",
@@ -65,6 +67,7 @@ Primary orchestration functions intended for everyday use.
 | :-------------------------- | :------------------------------------------------------------------------- |
 | `assert_exception_class`    | Validates inheritance, constructor behavior, defaults, and public interface. |
 | `assert_exception_function` | Validates functional execution, exception interception, and telemetry output. |
+| `assert_exception_origin`   | Statically checks that every error of a library carries its marker class.    |
 
 ## Bulk Testing
 

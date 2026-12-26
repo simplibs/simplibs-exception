@@ -104,10 +104,13 @@ pattern).
 * `assert_exception_class`: the structure and the behaviour of an exception class.
 * `assert_exception_function`: a function that raises, from its input to the fields of its
   exception.
+* `assert_exception_origin`: the sources of a library, so that every error carries its marker class.
 
 ➡️ [README_CLASS](orchestrators/README_CLASS.md)
 
 ➡️ [README_FUNCTION](orchestrators/README_FUNCTION.md)
+
+➡️ [README_ORIGIN](orchestrators/README_ORIGIN.md)
 
 [▲ Back to top](#-table-of-contents)
 
@@ -180,7 +183,8 @@ The checks raise a plain `AssertionError` with a message that names what was exp
 found; they do not use the `assert` statement, so they keep working under `python -O`. Importing
 `simplibs.exception.testing` without pytest 9 raises a `DependencyError` that says what to install.
 
-The wrapper `Kwargs` raises a `ParamError` for a wrong argument (see
+`assert_exception_origin` raises a `ParamError` for an argument it cannot use (see
+[README_ORIGIN](orchestrators/README_ORIGIN.md#errors-of-this-package)). The wrapper `Kwargs` raises a `ParamError` for a wrong argument (see
 [README_KWARGS](tools/README_KWARGS.md#errors-of-this-package)).
 
 [▲ Back to top](#-table-of-contents)

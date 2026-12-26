@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.5.0] - 2026-12-26
+
+### ✨ Added
+
+* **`assert_exception_origin()`** in `simplibs.exception.testing`: a static check of a whole library that every error
+  card, and every `validate_call` / `validate_dataclass`, carries the marker class of the library, and that each
+  `error_name` is a literal in `UPPER_SNAKE` ending with `_ERROR`. A prefix of the names is checked only when `prefix=`
+  is given. All problems are reported in one `AssertionError` with file and line.
+
+---
+
 ## [1.4.0] - 2026-12-25
 
 ### ✨ Added

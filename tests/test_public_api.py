@@ -52,7 +52,7 @@ DOMAINS: dict[str, set[str]] = {
     "modes": {"LOG", "ONELINE", "PRETTY", "SIMPLE", "ModeBase"},
     "protocols": {"ModeBaseProtocol", "SimpleExceptionDataProtocol", "SimpleExceptionProtocol"},
     "testing": {
-        "assert_exception_class", "assert_exception_function", "exceptions_bulk_test", "FuncCase", "Kwargs", "maybe_subtest",
+        "assert_exception_class", "assert_exception_function", "assert_exception_origin", "exceptions_bulk_test", "FuncCase", "Kwargs", "maybe_subtest",
         "assert_exception_fields", "assert_class_constructor", "assert_class_defaults", "assert_class_inheritance",
         "assert_class_interface", "assert_function_callable", "assert_function_raises", "assert_function_valid_input",
     },
