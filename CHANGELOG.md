@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.5.1] - 2026-12-27
+
+### 🐛 Fixed
+
+* **Pyright / Pylance no longer report `raise ParamError(...)` as `Invalid exception class`.** `__new__` of
+  `SimpleException` was annotated as returning `SimpleExceptionProtocol`, which does not derive from `BaseException`.
+  This affected every exception class of the library and every subclass of it.
+* **`raise error.with_location_offset(...)` and `raise error.with_exception(...)` pass type checking** (mypy and
+  Pyright). All three now return `Self`, so the result keeps the class of the error.
+* **A `ParamError` can be assigned to `SimpleExceptionProtocol`** in code checked by mypy.
+
+Nothing changes at run time.
+
+---
+
 ## [1.5.0] - 2026-12-26
 
 ### ✨ Added

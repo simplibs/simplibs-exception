@@ -62,6 +62,10 @@ The type-level shape of a whole `SimpleException`: the data protocol plus what o
 "one of our exceptions" where code receives one and shifts its location (`with_location_offset`,
 `raise_with_location_offset`) or declares that it returns one.
 
+## Not a Type to Raise
+A protocol cannot derive from `BaseException`, so type checkers reject `raise` of a value typed as this protocol.
+Code that raises the value should type it as `SimpleException`.
+
 ## Why It Repeats the Constructor Signature
 So that a type checker can verify the keyword arguments of a call made on a value typed as this protocol, and so
 that `with_location_offset` and `with_exception` are typed as `Self`. The names and the order of the parameters must equal the real

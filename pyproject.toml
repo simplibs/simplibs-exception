@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "simplibs-exception"
-version = "1.5.0"
+version = "1.5.1"
 description = "A structured Python exception with diagnostic output and actionable remediation hints."
 readme = "README.md"
 license = "MIT"
@@ -31,7 +31,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "simplibs-sentinels>=0.1.0",    # UNSET / UnsetType: the "no value given" marker of the exception fields
+    "simplibs-sentinels>=1.0.0",    # UNSET / UnsetType: the "no value given" marker of the exception fields
 ]
 
 [[project.authors]]

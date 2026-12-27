@@ -1,3 +1,5 @@
+from typing import Self
+
 import pytest
 from _fake_modules import make_module
 from simplibs.exception import SimpleExceptionSettings
@@ -505,3 +507,9 @@ def test_with_exception_method_returns_a_marked_copy():
 
     assert isinstance(new, _MethodMarker)
     assert not isinstance(original, _MethodMarker)
+
+
+@pytest.mark.parametrize("name", ["__new__", "with_location_offset", "with_exception"])
+def test_the_methods_returning_an_exception_are_annotated_with_self(name):
+    """A protocol here makes Pyright report `raise ParamError(...)` as an invalid exception class."""
+    assert getattr(SimpleException, name).__annotations__["return"] is Self

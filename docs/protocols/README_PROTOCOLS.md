@@ -158,6 +158,9 @@ The shape of a whole exception: the data protocol plus the rendered message, `st
 | `with_location_offset(offset)` | Returns a new exception whose reported location is `offset` relevant frames further up. |
 | `with_exception(exception)` | Returns a new exception that can also be caught as the given exception classes. |
 
+> 💡 A protocol cannot derive from `BaseException`, so a type checker rejects `raise` of a value typed as
+> `SimpleExceptionProtocol`. If you are going to raise the value, type it as `SimpleException`.
+
 **Example usage:**
 ```python
 from simplibs.exception import ParamError, SimpleExceptionData, SimpleExceptionProtocol

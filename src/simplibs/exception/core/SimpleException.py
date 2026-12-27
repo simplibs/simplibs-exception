@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Any
+from typing import Any, Self, cast
 from simplibs.sentinels import UNSET
 # Inners
 from .SimpleExceptionData import SimpleExceptionData
@@ -18,10 +18,6 @@ from ._helpers.lifecycle.init_subclass import check_children_attributes
 from ._helpers.lifecycle.new_method import add_exception_type
 from ._helpers.tracing import with_location_offset as _with_location_offset
 from ._helpers.transformations import with_exception as _with_exception
-# Annotations
-if TYPE_CHECKING:
-    from ..protocols import SimpleExceptionProtocol
-
 
 class SimpleException(SimpleExceptionData, Exception):
     """Structured runtime exception engine optimized for the Simple ecosystem."""
@@ -91,7 +87,7 @@ class SimpleException(SimpleExceptionData, Exception):
         *args: Any,
         exception: Exception | type[Exception] | tuple[Exception | type[Exception], ...] | None = None,
         **kwargs: Any
-    ) -> "SimpleExceptionProtocol":
+    ) -> Self:
         """
         Dynamically injects foreign exception types into the class ancestors (MRO) if provided.
 
@@ -149,21 +145,21 @@ class SimpleException(SimpleExceptionData, Exception):
     # -------------------------------------------------------------------------
 
     def with_location_offset(
-        self: "SimpleExceptionProtocol", offset: int = 1
-    ) -> "SimpleExceptionProtocol":
+        self, offset: int = 1
+    ) -> Self:
         """
         Spawns a modified clone of this exception with an adjusted file-tracking stack lookup depth.
         """
-        return _with_location_offset(self, offset)
+        return cast(Self, _with_location_offset(self, offset))
 
     def with_exception(
-        self: "SimpleExceptionProtocol",
+        self,
         exception: type[Exception] | tuple[type[Exception], ...] | None,
-    ) -> "SimpleExceptionProtocol":
+    ) -> Self:
         """
         Spawns a copy of this exception that can also be caught as the given exception types.
         """
-        return _with_exception(self, exception)
+        return cast(Self, _with_exception(self, exception))
 
 
 _DESIGN_NOTES = """
@@ -201,6 +197,13 @@ selects the allocator that matches the layout of the instance actually being cre
 Without an injected type (`resolved_cls is cls`) the behaviour is identical to before.
 Note: `errno`, `strerror` and `filename` stay `None` — the constructor is `SimpleException.__init__`,
 not `OSError.__init__`.
+
+## Return Types (`Self`)
+`__new__`, `with_location_offset()` and `with_exception()` are annotated with `Self`. A type checker takes the type of
+`ParamError(...)` from the annotation of `__new__` (Pyright does, mypy does not at the call), so a protocol there made
+every `raise` of the library an "invalid exception class": a protocol does not derive from `BaseException`. The same
+held for the two transformators, in both checkers. The classes built by `add_exception_type` are subclasses of the
+called class, so `Self` is true at run time too. The two helpers are typed with the protocol, hence the `cast`.
 
 ## Environment Magic Hooks
 - **`__str__`**: Controls the text stream interface. It maps directly to `self.rendered_message`, causing terminals, 

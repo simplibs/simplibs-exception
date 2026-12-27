@@ -9,7 +9,18 @@ SRC = Path(__file__).resolve().parents[2] / "src"
 
 # What the README shows as everyday use. Each line used to fail when `exception` was a writable member of the protocol.
 USER_CODE = '''
-from simplibs.exception import PRETTY, ParamError, SimpleExceptionData, SimpleExceptionDataProtocol
+from simplibs.exception import (
+    PRETTY,
+    ParamError,
+    SimpleException,
+    SimpleExceptionData,
+    SimpleExceptionDataProtocol,
+    SimpleExceptionProtocol,
+)
+
+
+class Marker(Exception):
+    pass
 
 
 def render(data: SimpleExceptionDataProtocol) -> str:
@@ -22,6 +33,23 @@ as_json: str = error.to_json()
 rendered: str = PRETTY.render(error)
 via_protocol: str = render(error)
 bare: str = render(SimpleExceptionData(message="x"))
+whole: SimpleExceptionProtocol = ParamError("bad")
+
+
+def raise_plain() -> None:
+    raise ParamError("bad")
+
+
+def raise_shifted(caught: ParamError) -> None:
+    raise caught.with_location_offset(1)
+
+
+def raise_marked(caught: SimpleException) -> None:
+    raise caught.with_exception(Marker)
+
+
+shifted: ParamError = error.with_location_offset(1)
+marked: ParamError = error.with_exception(Marker)
 '''
 
 
